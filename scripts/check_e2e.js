@@ -378,6 +378,14 @@
       for (const name of ['natural-earth', 'mercator', 'globe', 'equal-earth']) {
         state.projection = name; const t = performance.now(); m.drawBase(); m.fit(); await frame(); times[name] = round(performance.now() - t);
       }
+      // Mercator ends at 60 degrees south. A click below the map must add nothing.
+      const choose = (v) => { const e = $('#projection'); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, $ = (q) => document.querySelector(q);
+      choose('mercator'); await frame();
+      const before = state.doc.map, [x, low] = at(20, -60);
+      keyOn('c'); fire('pointerdown', [x, low + 5]);
+      assert(Math.abs(state.view.projection([20, -60])[1] - state.view.height) < 0.01, 'Mercator does not end at 60 degrees south');
+      assert(state.doc.map === before, 'A click below the map added land');
+      choose('equal-earth'); keyOn('v'); await frame();
       return { redraw_ms: times };
     },
 

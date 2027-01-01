@@ -25,7 +25,8 @@ export const ratioOf = (shape) => { const [w, h] = shape.split(':').map(Number);
 /** The part of the world that the page shows, in world units. */
 export function cropFrame(view, { shape, at, width, ratio }) {
   if (shape === 'world') return { x: -25, y: -25, width: WORLD + 50, height: view.height + 50 };
-  const [x, y] = view.projection(at), height = width / ratio;
+  const [x, down] = view.projection(at), height = width / ratio;
+  const y = Math.max(0, Math.min(view.height, down)); // Another projection can show less of the far south.
   return { x: x - width / 2, y: y - height / 2, width, height };
 }
 /** One page pixel in world units. The long side of a page is always 1280 page pixels. */

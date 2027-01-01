@@ -108,7 +108,7 @@ const toScreen = (gridPoint) => {
 /** Longitude and latitude under the pointer, or null outside the world. */
 function toLonLat([sx, sy]) {
   const at = [(sx - state.x) / state.k, (sy - state.y) / state.k], p = state.view.projection.invert(at);
-  if (!p || !p.every(Number.isFinite)) return null;
+  if (!p || !p.every(Number.isFinite) || at[1] < 0 || at[1] > state.view.height) return null;
   const back = state.view.projection(p);
   return Math.hypot(back[0] - at[0], back[1] - at[1]) < 0.01 ? p : null;
 }
@@ -368,7 +368,7 @@ function moveLabel(screen) {
 const setPage = (values) => ({ ...state.doc, page: { ...state.doc.page, ...values } });
 const cropOf = (f, shape) => {
   const at = state.view.projection.invert([f.x + f.width / 2, f.y + f.height / 2]), back = at && state.view.projection(at);
-  if (!back || Math.hypot(back[0] - f.x - f.width / 2, back[1] - f.y - f.height / 2) > 0.01) return null;
+  if (!back || back[1] < 0 || back[1] > state.view.height || Math.hypot(back[0] - f.x - f.width / 2, back[1] - f.y - f.height / 2) > 0.01) return null;
   return { shape, at: at.map((v) => Math.round(v * 1e5) / 1e5), width: f.width, ratio: f.width / f.height };
 };
 const screenBox = (f) => [f.x * state.k + state.x, f.y * state.k + state.y, (f.x + f.width) * state.k + state.x, (f.y + f.height) * state.k + state.y];

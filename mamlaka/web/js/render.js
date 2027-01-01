@@ -9,7 +9,8 @@ const STEP = 1; // Longest straight piece, in degrees, before a line is projecte
 export const PROJECTIONS = {
   'equal-earth': { name: 'Equal Earth', make: (d3) => d3.geoEqualEarth() },
   'natural-earth': { name: 'Natural Earth', make: (d3) => d3.geoNaturalEarth1() },
-  mercator: { name: 'Mercator', make: (d3) => d3.geoMercator() },
+  // Mercator stretches the far north and south without end. Show from the top of Greenland to just north of Antarctica.
+  mercator: { name: 'Mercator', make: (d3) => d3.geoMercator(), north: 84, south: -60 },
   globe: { name: 'Globe', make: (d3) => d3.geoOrthographic() },
 };
 
@@ -17,11 +18,15 @@ export const PROJECTIONS = {
 const fine = (v) => String(Number(v.toPrecision(5)));
 const text = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** A projection with its path maker. `world` is the height and width of the whole map. */
+/** A projection with its path maker. The map goes from 0 to WORLD across and from 0 to `height` down. */
 export function makeView(d3, name = 'equal-earth', centre = [0, 0]) {
-  const projection = PROJECTIONS[name].make(d3);
+  const { make, north, south } = PROJECTIONS[name], projection = make(d3);
   projection.rotate([-centre[0], name === 'globe' ? -centre[1] : 0]).precision(0.05);
   projection.fitWidth(WORLD, { type: 'Sphere' });
+  if (north) {
+    const [left, down] = projection.translate(), edge = (lat) => projection([centre[0], lat])[1], top = edge(north), bottom = edge(south);
+    projection.translate([left, down - top]).clipExtent([[0, 0], [WORLD, bottom - top]]);
+  }
   const path = d3.geoPath(projection).digits(3);
   const [[, top], [, bottom]] = path.bounds({ type: 'Sphere' });
   return { d3, projection, path, height: bottom - top, paths: new WeakMap(), shapes: new WeakMap() };

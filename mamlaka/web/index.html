@@ -83,6 +83,9 @@
     </form>
     </section>
     <form id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+      <h2>World</h2>
+      <label class="field"><span>Projection</span><select id="projection"></select></label>
+      <label class="field"><span>Centre</span><input id="centre" type="range" min="-180" max="180" step="5" value="0"><output id="centre-value"></output></label>
       <h2>Theme</h2>
       <div id="theme-list"></div>
       <div id="save-theme" class="field"><input id="theme-name" type="text" dir="auto" autocomplete="off" aria-label="Name of your theme" placeholder="Name your theme" maxlength="40"><button type="button" id="keep-theme">Save theme</button></div>
@@ -102,9 +105,6 @@
       <label class="field"><span>Title</span><select data-place="title"></select></label>
       <label class="field"><span>Legend</span><select data-place="legend"></select></label>
       <label class="field"><span>Credit</span><select data-place="credit"></select></label>
-      <h2>World</h2>
-      <label class="field"><span>Projection</span><select id="projection"></select></label>
-      <label class="field"><span>Centre</span><input id="centre" type="range" min="-180" max="180" step="5" value="0"><output id="centre-value"></output></label>
     </form>
   </aside>
 </main>

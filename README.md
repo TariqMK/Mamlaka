@@ -22,6 +22,13 @@ Neighbours share one border, so there are no gaps between them. Move a shared bo
 
 Choose a theme, add a title, and crop the map to the shape that you need. The legend makes itself. Save the map as a PNG picture, or as an SVG file that stays sharp at every size.
 
+### Four ways to show the world
+
+Choose the projection at the top of the **Map** tab: Equal Earth, Natural Earth, Mercator or Globe. Empires stay on the same land when you change it.
+
+- **Equal Earth** shows the true size of each land. New maps start with it.
+- **Mercator** stops at 60° south, so it does not show Antarctica. Land that you draw there stays in the project, and the other projections show it.
+
 ### Urdu and Arabic
 
 ![The same map with Urdu names, title and legend](assets/screenshots/urdu-map.png)
@@ -156,6 +163,20 @@ The website is in `docs`. GitHub Pages shows it from the `main` branch.
 
 1. Change the drawings in `assets/icon`: `mamlaka.svg`, and `mamlaka-small.svg` for sizes up to 32 pixels.
 2. Run `uv run --no-project --with pyside6 --with pillow python assets/make_assets.py`. It makes every icon file, the banner and the social card. Use macOS, so that the fonts stay the same.
+
+</details>
+
+<details>
+<summary><strong>Update the screenshots</strong></summary>
+
+1. Get the release tags with `git fetch --tags`. The pictures show the version of the newest release. Before the first release they show no version.
+2. Run this command. It opens the real app out of sight, draws three invented empires and replaces the pictures in `assets/screenshots`.
+
+   ```bash
+   uv run --no-project --with "pywebview[pyside6]" --with flask --with send2trash --with truststore python assets/make_screenshots.py
+   ```
+
+3. Look at each picture before you commit it.
 
 </details>
 

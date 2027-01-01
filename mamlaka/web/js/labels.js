@@ -114,7 +114,7 @@ export function placeLabels(view, { map, empires, theme }, { drawn, land, unit, 
   view.masks ??= new Map();
   const places = empires.flatMap((e) => {
     const label = e.label ?? AUTO_LABEL, regions = own.get(e.id) ?? shared.get(e.id);
-    if (!regions || !label.visible) return [];
+    if (!regions || !label.visible || !regions.some((r) => drawn.regions.get(r))) return []; // Mercator does not show the far south.
     const words = label.text || e.name, name = theme.caps ? words.toUpperCase() : words, spacing = theme.spacing + label.stretch;
     const box = measure(name, theme.font, spacing);
     if (!box.width) return [];
@@ -126,6 +126,7 @@ export function placeLabels(view, { map, empires, theme }, { drawn, land, unit, 
     view.masks.set(e.id, { mask, paths, trim: e.trim });
     const auto = bestPlace(mask, { ...box, height: box.height + Math.abs(bend) }, SMALLEST * unit, LARGEST * unit, frame), size = label.size ?? auto.size;
     const [x, y] = label.at ? view.projection(label.at) : [auto.x, auto.y - (bend * size) / 2];
+    if (label.at && (y < 0 || y > view.height)) return [];
     return [{ id: e.id, free: !label.at, label: e.name, name, x, y, size, rotate: label.rotate, curve: label.curve, spacing, width: box.width * size, height: box.height * size }];
   });
   // Small names can land on each other. Move the smaller automatic one up or down.

@@ -161,3 +161,24 @@ test('lettering has enough contrast in every theme', () => {
   for (const [name, t] of Object.entries(THEMES)) for (const on of ['land', 'sea', 'background']) for (const ink of ['text', 'accent']) assert.ok(contrast(t[ink], t[on]) >= 4.5, `${name}: ${ink} on ${on} is ${contrast(t[ink], t[on]).toFixed(1)}`);
   assert.ok(Object.keys(COLOURS).every((c) => Object.values(THEMES).every((t) => /^#[0-9A-F]{6}$/.test(t[c]))));
 });
+
+test('Mercator stops north of Antarctica, and land beyond the cut does no harm', () => {
+  for (const centre of [[0, 0], [150, 0]]) {
+    const view = makeView(d3, 'mercator', centre), y = (lat) => view.projection([centre[0] + 20, lat])[1];
+    assert.ok(Math.abs(y(84)) < 0.01 && Math.abs(y(-60) - view.height) < 0.01, `The map goes from ${y(84)} to ${y(-60)}, its height is ${view.height}`);
+    assert.ok(view.height > 650 && view.height < 700);
+    const [[x0, y0], [x1, y1]] = view.path.bounds({ type: 'Sphere' });
+    assert.deepEqual([x0, y0, x1].map(Math.round), [0, 0, 1000]); assert.ok(Math.abs(y1 - view.height) < 0.01);
+  }
+  // Empire 1 is only in the far south. Empire 2 crosses the cut.
+  const map = draw(draw(emptyMap(), 'e1', box(0, -80, 20, -70)), 'e2', box(30, -75, 50, -40)), cut = makeView(d3, 'mercator');
+  const file = (v, more) => svgFile(v, { map, empires: [empire(1), empire(2, more)], base, page: newPage() }, 1000).svg;
+  const out = file(cut), moved = file(cut, { label: { ...AUTO_LABEL, at: [40, -72] } });
+  assert.doesNotMatch(out, /NaN|Infinity|undefined/);
+  assert.ok(!out.includes('id="label-e1"') && out.includes('id="label-e2"') && !moved.includes('id="label-e2"'));
+  const id = [...map.regions].find(([, r]) => r.claims.e2)[0], [, d] = out.match(new RegExp(`data-region="${id}" d="([^"]+)"`));
+  assert.ok(d.match(/-?[\d.]+,-?[\d.]+/g).every((p) => Number(p.split(',')[1]) <= cut.height + 0.001), 'Land is drawn beyond the cut');
+  assert.ok(file(view).includes('id="label-e1"'), 'Equal Earth must show the far south');
+  const frame = cropFrame(cut, { shape: '1:1', at: [0, -80], width: 100, ratio: 1 });
+  assert.ok(Math.abs(frame.y + 50 - cut.height) < 0.01, 'The crop frame is outside the map');
+});
