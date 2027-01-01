@@ -256,7 +256,7 @@
       const on = [l.x * state.k + state.x, l.y * state.k + state.y];
       await go(...on); key(' '); await go(on[0] + 30, on[1] + 20); key(' '); await wait();
       assert(state.doc.empires.find((x) => x.id === e.id).label.at, 'The name did not move');
-      const k0 = state.k; key('+'); assert(state.k > k0, '+ did not zoom in'); key('0'); assert(Math.abs(state.k - k0) < 1e-9, '0 did not show the page');
+      const k0 = state.k; key('+'); await new Promise((r) => setTimeout(r, 500)); assert(Math.abs(state.k / k0 - 1.25) < 1e-6, '+ did not zoom in by one step'); key('-'); key('0'); await frame(); await frame(); assert(Math.abs(state.k - k0) < 1e-9, '0 did not show the page');
       // Space still presses a focused button, and a shortcut list opens with ?.
       $('#tab-map').focus(); assert(key(' '), 'The map took Space away from a button');
       stage.focus(); key('?'); await wait(); assert($('#shortcuts').open, 'The shortcut list did not open');
@@ -478,6 +478,23 @@
       return out;
     },
     async pan_world() { shown(); m.fit(); await frame(); return frames(90, (i) => { state.x += i % 30 < 15 ? 6 : -6; m.place(); }); },
+    /** One notch of a mouse wheel must glide, end at the right zoom, and stop when the map is pressed. */
+    async wheel() {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = stage.getBoundingClientRect(), [x, y] = at(30, 40);
+      const turn = (deltaY) => stage.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX: x + r.left, clientY: y + r.top, bubbles: true, cancelable: true }));
+      m.fit(); await wait(300);
+      const k0 = state.k, seen = new Set(), before = at(30, 40); turn(-120);
+      for (let i = 0; i < 30; i++) { await frame(); seen.add(state.k); }
+      await wait(300);
+      const end = at(30, 40), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      assert(Math.abs(state.k / k0 - Math.exp(0.3)) < 1e-6, 'A notch did not zoom by one step');
+      assert(Math.hypot(end[0] - before[0], end[1] - before[1]) < 0.5, 'The place under the mouse moved');
+      assert(still || seen.size > 5, `A notch moved the map in only ${seen.size} steps`);
+      turn(120); await frame(); await frame(); fire('pointerdown', [5, 5]); fire('pointerup', [5, 5]);
+      const k = state.k; await wait(200); assert(state.k === k, 'A press did not stop the zoom');
+      m.fit(); await wait(300);
+      return { steps: seen.size };
+    },
     async zoom_in() { m.fit(); await frame(); const c = at(45, 30); return frames(60, () => m.zoom(1.05, c)); },
     async pan_close() {
       m.fit(); const c = at(20, 42); m.zoom(8, c); await frame();

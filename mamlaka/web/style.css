@@ -47,6 +47,7 @@ nav { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-righ
 #overlay { inset: 0; width: 100%; height: 100%; }
 #stage[data-tool=pen], #stage[data-tool=freehand], #stage[data-tool=split] { cursor: crosshair; }
 #stage[data-tool=country] { cursor: pointer; }
+#stage.over-label { cursor: move; }
 #stage.panning { cursor: grabbing; }
 #help, #status { position: absolute; z-index: 1; left: 50%; transform: translateX(-50%); margin: 0; padding: 5px 12px; border-radius: 5px; background: #161616E0; pointer-events: none; }
 #help { top: 14px; }
@@ -128,6 +129,7 @@ dialog .field > span { width: 72px; }
 #overlay .outside { fill: #161616; fill-opacity: 0.62; stroke: none; }
 #overlay .crop { stroke: var(--accent); stroke-width: 1; stroke-dasharray: none; stroke-opacity: 0.7; }
 #overlay rect.corner { fill: var(--accent); }
+#label-help { margin: 0; color: var(--quiet); }
 #overlay .label-box { fill: none; stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
 #export { width: 620px; }
 #preview { display: grid; place-items: center; height: 340px; border-radius: 6px; background: #101010; overflow: hidden; }

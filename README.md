@@ -109,8 +109,9 @@ Select **Take**, **Dispute** or **Only empty land** to choose what happens when 
 ### Finish and save the map
 
 1. Select **Map** in the side panel. Choose a theme and type a title.
-2. Select **Crop** and choose the part of the map to show.
-3. Select **Export**, then **Save PNG** or **Save SVG**.
+2. To move the name of an empire, select **Select** and drag the name on the map. To change its size, angle or curve, select **Empires**, then **Label**.
+3. Select **Crop** and choose the part of the map to show.
+4. Select **Export**, then **Save PNG** or **Save SVG**.
 
 Mamlaka saves your project after each change. Select **Projects** to open another one. Select **Help**, then **Keyboard shortcuts**, to see all keys.
 
@@ -186,7 +187,7 @@ The website is in `docs`. GitHub Pages shows it from the `main` branch.
 2. Run this command. It opens the real app out of sight, draws three invented empires and replaces the pictures in `assets/screenshots`.
 
    ```bash
-   uv run --no-project --with "pywebview[pyside6]" --with flask --with send2trash --with truststore python assets/make_screenshots.py
+   uv run --python 3.12 --no-project --with "pywebview[pyside6]" --with flask --with send2trash --with truststore python assets/make_screenshots.py
    ```
 
 3. Look at each picture before you commit it.

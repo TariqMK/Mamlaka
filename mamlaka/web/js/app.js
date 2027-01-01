@@ -51,6 +51,7 @@ const loadDetail = () => (detailLoading ??= data('base-10m').then((d) => { detai
 function updateDetail() {
   const { w, h, mx, my, x, y, k } = painted, area = { x: -(x + mx) / k, y: -(y + my) / k, width: (w + 2 * mx) / k, height: (h + 2 * my) / k };
   if (!isSmall({ width: w / k, height: h / k })) { if (near) { near = null; drawGround(); } return; }
+  if (gliding && (!near || contains(near.area, area))) return; // New detail takes time, so it waits for the end of the zoom.
   if (!detail) {
     loadDetail().then(updateDetail, (error) => window.logLine('warning', 'map', `The detailed map could not be loaded. ${error.message}`));
     return;
@@ -92,6 +93,7 @@ function drawEmpires() { shown.map = null; draw(); }
 // Redrawing every line for each frame is slow. While the map moves, slide and stretch the last
 // picture, which is larger than the window. Draw it sharp again when the movement stops.
 let painted = null, settleTimer;
+let gliding = 0, toZoom = 0, glideAt = null, glideSmooth = false; // See glide().
 const worldTransform = () => `translate(${state.x} ${state.y}) scale(${state.k})`;
 function place() {
   clearTimeout(settleTimer);
@@ -101,7 +103,7 @@ function place() {
     const covers = x <= p.mx && y <= p.my && x + f * (w + 2 * p.mx) >= w + p.mx && y + f * (h + 2 * p.my) >= h + p.my;
     if (covers && f < 2.5) {
       for (const svg of parts) svg.style.transform = `translate(${x}px, ${y}px) scale(${f})`;
-      settleTimer = setTimeout(settle, 120);
+      settleTimer = setTimeout(settle, f === 1 ? 120 : 200);
       drawOverlay();
       return;
     }
@@ -121,6 +123,7 @@ function settle() {
 /** The zoom that shows the whole page. */
 const fitZoom = (f) => Math.min(stage.clientWidth / f.width, stage.clientHeight / f.height) * (state.doc.page.crop.shape === 'world' ? 0.99 : 0.9);
 function fit() {
+  stopGlide();
   const { clientWidth: w, clientHeight: h } = stage;
   const f = frame();
   state.k = fitZoom(f);
@@ -157,13 +160,14 @@ function handles() {
   return found.length > 1500 ? [] : found;
 }
 const sameRef = (a, b) => a && b && a.node === b.node && a.border === b.border && a.index === b.index;
+let overLabel = null; // The name under the mouse.
 let sketch = [], hover = null, chosen = null, visibleHandles = [];
 
 function drawOverlay() {
   visibleHandles = handles();
   let html = drawCrop();
-  const label = state.tool === 'select' && state.labelling && places.find((l) => l.id === state.empire);
-  if (label) html += `<g transform="${worldTransform()} ${labelTransform({ ...label, size: 1000 })}"><rect class="label-box" vector-effect="non-scaling-stroke" x="${-label.width / 2 - label.size * 0.2}" y="${-label.height / 2 - label.size * 0.2}" width="${label.width + label.size * 0.4}" height="${label.height * (1 + Math.abs(label.curve) * 0.4) + label.size * 0.4}"/></g>`;
+  const boxed = (l) => state.tool === 'select' && (l.id === overLabel || (state.labelling && l.id === state.empire));
+  for (const label of places.filter(boxed)) html += `<g transform="${worldTransform()} ${labelTransform({ ...label, size: 1000 })}"><rect class="label-box" vector-effect="non-scaling-stroke" x="${-label.width / 2 - label.size * 0.2}" y="${-label.height / 2 - label.size * 0.2}" width="${label.width + label.size * 0.4}" height="${label.height * (1 + Math.abs(label.curve) * 0.4) + label.size * 0.4}"/></g>`;
   html += visibleHandles.map((h) => `<circle cx="${h.x}" cy="${h.y}" r="${h.ref.node ? 4.5 : 3.5}" class="${h.ref.node ? 'node' : ''} ${sameRef(h.ref, chosen) ? 'chosen' : ''}"/>`).join('');
   if (sketch.length) {
     const points = (hover ? [...sketch, hover] : sketch).map(toGrid);
@@ -312,16 +316,33 @@ function zoom(factor, [x, y]) {
   state.x = x - (x - state.x) * f; state.y = y - (y - state.y) * f; state.k = k;
   place();
 }
+// One notch of a mouse wheel is a large step, so the map glides there over several frames.
+// A touchpad sends many small steps, which need no help. Both move the map once for each frame.
+const GLIDE = 45, calm = matchMedia('(prefers-reduced-motion: reduce)');
+function glide(amount, at, smooth) {
+  toZoom += amount; glideAt = at; glideSmooth = smooth && !calm.matches;
+  if (gliding) return;
+  let last = null;
+  const step = (now) => {
+    const part = glideSmooth ? 1 - Math.exp(-(last === null ? 16 : now - last) / GLIDE) : 1, all = Math.abs(toZoom * (1 - part)) < 0.002;
+    const amount = all ? toZoom : toZoom * part;
+    last = now; toZoom -= amount;
+    gliding = all ? 0 : requestAnimationFrame(step); // First, because the last step may draw the detailed map.
+    zoom(Math.exp(amount), glideAt);
+  };
+  gliding = requestAnimationFrame(step);
+}
+function stopGlide() { cancelAnimationFrame(gliding); gliding = 0; toZoom = 0; }
 stage.addEventListener('wheel', (e) => {
   e.preventDefault();
-  zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025)), pointer(e));
+  glide(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025), pointer(e), Math.abs(e.deltaY) >= 50);
 }, { passive: false });
 
 // The mouse and the keyboard crosshair both use press, move and release.
 let cursor = null, lastPointer = null;
 stage.addEventListener('pointerdown', (e) => {
   const at = pointer(e);
-  cursor = null;
+  cursor = null; stopGlide();
   if (e.button === 1 || space) { action = { kind: 'pan', at }; stage.classList.add('panning'); }
   else if (e.button === 0) press(at, e);
   if (action) stage.setPointerCapture(e.pointerId);
@@ -346,7 +367,7 @@ function press(at, e) {
   }
   const handle = nearestHandle(at);
   chosen = handle?.ref ?? null;
-  const label = !handle && places.findLast((l) => onLabel(l, inWorld(at), 4 / state.k));
+  const label = !handle && labelAt(at);
   if (label) {
     if (empireOf(label.id).locked) { say(`${empireOf(label.id).name} is locked.`); return; }
     state.region = null; state.labelling = true; selectEmpire(label.id);
@@ -367,6 +388,13 @@ function press(at, e) {
     action = { kind: 'pan', at };
   }
   drawOverlay();
+}
+const labelAt = (at) => places.findLast((l) => onLabel(l, inWorld(at), 4 / state.k));
+/** Show that the name under the mouse can be dragged. */
+function showGrip(at) {
+  const label = at && state.tool === 'select' && !space && !nearestHandle(at) ? labelAt(at) : null, id = label && !empireOf(label.id).locked ? label.id : null;
+  if (id === overLabel) return;
+  overLabel = id; stage.classList.toggle('over-label', !!id); drawOverlay();
 }
 const nearestHandle = (at) => visibleHandles.map((h) => ({ ...h, d: Math.hypot(h.x - at[0], h.y - at[1]) }))
   .filter((h) => h.d < 9).sort((a, b) => a.d - b.d)[0];
@@ -487,6 +515,7 @@ stage.addEventListener('pointermove', (e) => {
 function move(at, e) {
   if (!action) {
     if (sketch.length) { const p = snap(at, e); onFrame(() => { hover = sketch.length ? p : null; drawOverlay(); }); }
+    else showGrip(at);
   } else if (action.kind === 'pan') {
     state.x += at[0] - action.at[0]; state.y += at[1] - action.at[1]; action.at = at;
     onFrame(place);
@@ -502,6 +531,7 @@ function move(at, e) {
   } else if (action.kind === 'crop') dragCrop(at);
 }
 stage.addEventListener('pointerup', (e) => release(e));
+stage.addEventListener('pointerleave', () => { if (!action) showGrip(null); });
 function release(e) {
   const done = action;
   action = null; stage.classList.remove('panning'); overlay.classList.remove('bad');
@@ -602,8 +632,8 @@ addEventListener('keydown', (e) => {
     if (chosen.node) say('This point joins borders, so it cannot be deleted.');
     else if (pointIsFree(chosen) && change((map) => deletePoint(map, chosen))) { chosen = null; drawOverlay(); }
   } else if (key === '?') openShortcuts();
-  else if (key === '+' || key === '=') zoom(1.25, cursor ?? [stage.clientWidth / 2, stage.clientHeight / 2]);
-  else if (key === '-') zoom(0.8, cursor ?? [stage.clientWidth / 2, stage.clientHeight / 2]);
+  else if (key === '+' || key === '=') glide(Math.log(1.25), cursor ?? [stage.clientWidth / 2, stage.clientHeight / 2], true);
+  else if (key === '-') glide(Math.log(0.8), cursor ?? [stage.clientWidth / 2, stage.clientHeight / 2], true);
   else if (key === '0') fit();
   else if (KEYS[key] && !action) { state.tool = KEYS[key]; cancelSketch(); refresh(); }
 });
@@ -618,6 +648,7 @@ function refresh() {
   if (state.region && !state.doc.map.regions.has(state.region)) state.region = null;
   mark('[data-tool]', 'tool', state.tool);
   stage.dataset.tool = state.tool;
+  if (state.tool !== 'select') showGrip(null);
   $('#undo').disabled = !state.past.length; $('#redo').disabled = !state.future.length;
   draw(); drawPanels();
 }
@@ -799,7 +830,10 @@ function bind([id, read, write], apply) {
   };
 }
 FIELDS.forEach((f) => bind(f, edit)); LABEL_FIELDS.forEach((f) => bind(f, editLabel));
-document.querySelectorAll('[data-part-of]').forEach((b) => { b.onclick = () => { state.labelling = b.dataset.partOf === 'label'; drawSettings(); drawOverlay(); }; });
+document.querySelectorAll('[data-part-of]').forEach((b) => { b.onclick = () => { state.labelling = b.dataset.partOf === 'label';
+  if (state.labelling && state.tool !== 'select') { state.tool = 'select'; cancelSketch(); refresh(); } // The name can then be dragged at once.
+  else { drawSettings(); drawOverlay(); }
+}; });
 $('#l-visible').onchange = (e) => setDoc(editLabel(state.empire, { visible: e.target.checked }));
 $('#l-auto').onclick = () => setDoc(editLabel(state.empire, { at: null, size: null }));
 $('#settings').onsubmit = (e) => { e.preventDefault(); document.activeElement.blur(); };
