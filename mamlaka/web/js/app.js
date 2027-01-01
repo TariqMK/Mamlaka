@@ -4,6 +4,7 @@ import { addLand, borderPoints, cutLand, deletePoint, dragTest, empiresAtPoint, 
 import { borderPath, layers, linePath, makeView, patternTransform, PROJECTIONS, regionPath, shapes, swatch, WORLD } from './render.js';
 import { CORNERS, CROPS, WORDS, cropFrame, furniture, labelPlaces, pageUnit, pngFile, ratioOf, svgFile } from './page.js';
 import { contains, detailPaths, grown, isSmall, unpack } from './detail.js';
+import { thinned, turned } from './globe.js';
 import { AUTO_LABEL, drawLabels, inWindow, labelTransform, onLabel } from './labels.js';
 import { COLOURS, edgeColour, isTheme, liveTheme, resolveTheme, setVariables, THEMES } from './themes.js';
 import { loadFonts, missing, SCRIPTS } from './text.js';
@@ -42,7 +43,7 @@ const frame = () => cropFrame(state.view, state.doc.page.crop);
 
 // What the window shows now. Only the parts that changed are drawn again.
 let shown = {}, places = [];
-function drawBase() { state.view = makeView(d3, state.projection, state.centre); shown = {}; near = null; draw(); }
+function drawBase() { clearTimeout(turnTimer); state.view = makeView(d3, state.projection, state.centre); shown = {}; near = null; draw(); }
 
 // Small areas use the detailed map. Its file is large, so it is loaded when it is first needed.
 let near = null, detail = null, detailLoading = null;
@@ -65,19 +66,21 @@ function updateDetail() {
   if (took > 300) window.logLine('warning', 'map', `The detailed map was slow: ${Math.round(took)} ms`);
 }
 function drawGround(l = layers(state.view, { ...scene(), empires: [] })) { $('#defs').innerHTML = l.defs; $('#below').innerHTML = l.below; $('#over').innerHTML = l.sea; $('#above').innerHTML = l.above; }
+function drawLand(l) { $('#patterns').innerHTML = l.patterns; $('#middle').innerHTML = l.empires; $('#whole').innerHTML = l.untrimmed; }
 function draw() {
   const { map, empires, page } = state.doc, theme = resolveTheme(page), ground = JSON.stringify([page.show, theme.lines]), colours = JSON.stringify(theme);
   if (colours !== shown.colours) setVariables(document.documentElement.style, theme);
   if (ground !== shown.ground || map !== shown.map || empires !== shown.empires) {
     const l = layers(state.view, scene());
     if (ground !== shown.ground) drawGround(l);
-    $('#patterns').innerHTML = l.patterns; $('#middle').innerHTML = l.empires; $('#whole').innerHTML = l.untrimmed;
+    drawLand(l);
   }
   shown = { ground, colours, map, empires };
   drawWords(); drawOverlay();
 }
 function drawWords() {
   const s = scene(), f = frame();
+  turning = null;
   places = labelPlaces(state.view, s, f).map((l) => inWindow(l, state.k / fitZoom(f), pageUnit(f)));
   $('#words').innerHTML = `<g id="labels">${drawLabels(places, s.theme)}</g>${furniture(s, f)}`;
 }
@@ -120,6 +123,27 @@ function settle() {
   updateDetail(); sizeWords();
   drawOverlay();
 }
+
+// A new side of the globe needs new shapes. While it turns, draw a light map for each frame.
+// Draw the complete map when the movement stops.
+let turnTimer, turning = null; // The names, each with its place on the globe.
+function turnGlobe(from, to) {
+  const { crop } = state.doc.page, half = WORLD / 2, spot = (p) => { const [x, y] = inWorld(p); return [x / half - 1, 1 - y / half]; };
+  const centre = turned(state.centre, spot(from), spot(to)), view = makeView(d3, 'globe', centre);
+  if (crop.shape !== 'world' && state.view.faces(crop.at) && !view.faces(crop.at)) { say('The middle of the crop frame must stay in view.'); return; }
+  turning ??= places.map((l) => ({ ...l, place: state.view.projection.invert([l.x, l.y]) }));
+  state.centre = centre; state.view = view; near = null; shown = {};
+  const f = frame(), zoomed = state.k / fitZoom(f), unit = pageUnit(f), light = makeView(d3, 'globe', centre);
+  // Only the part in the window, and a little more so that the cut edge is not seen.
+  light.projection.precision(0.3).clipExtent([inWorld([-60, -60]), inWorld([stage.clientWidth + 60, stage.clientHeight + 60])]);
+  const l = layers(light, { ...scene(), base: thinned(base, zoomed < 2 ? 0.2 : 0.06) });
+  drawGround(l); drawLand(l);
+  places = turning.filter((t) => view.faces(t.place)).map((t) => { const [x, y] = view.projection(t.place); return inWindow({ ...t, x, y }, zoomed, unit); });
+  $('#labels').innerHTML = drawLabels(places, scene().theme);
+  $('#map-page').setAttribute('transform', `translate(${f.x} ${f.y}) scale(${unit})`);
+  drawOverlay(); drawCentre(); library.changed();
+  clearTimeout(turnTimer); turnTimer = setTimeout(() => { drawBase(); updateDetail(); }, 150);
+}
 /** The zoom that shows the whole page. */
 const fitZoom = (f) => Math.min(stage.clientWidth / f.width, stage.clientHeight / f.height) * (state.doc.page.crop.shape === 'world' ? 0.99 : 0.9);
 function fit() {
@@ -131,8 +155,9 @@ function fit() {
   place();
 }
 
+/** A place on the far side of the globe is nowhere on the screen: NaN is never near the mouse or in the window. */
 const toScreen = (gridPoint) => {
-  const p = state.view.projection([gridPoint[0] / GRID, gridPoint[1] / GRID]);
+  const at = [gridPoint[0] / GRID, gridPoint[1] / GRID], p = state.view.faces(at) ? state.view.projection(at) : [NaN, NaN];
   return [p[0] * state.k + state.x, p[1] * state.k + state.y];
 };
 /** Longitude and latitude under the pointer, or null outside the world. */
@@ -177,7 +202,7 @@ function drawOverlay() {
       while (points[i][0] - points[i - 1][0] < -180 * GRID) points[i][0] += 360 * GRID;
     }
     html += `<g transform="${worldTransform()}"><path vector-effect="non-scaling-stroke" d="${linePath(state.view, points)}"/></g>`;
-    html += sketch.length < 200 ? sketch.map((p) => { const [x, y] = toScreen(toGrid(p)); return `<circle cx="${x}" cy="${y}" r="3"/>`; }).join('') : '';
+    html += sketch.length < 200 ? sketch.filter(state.view.faces).map((p) => { const [x, y] = toScreen(toGrid(p)); return `<circle cx="${x}" cy="${y}" r="3"/>`; }).join('') : '';
   }
   if (cursor) { const [x, y] = cursor, d = `M${x - 12} ${y}H${x - 3}M${x + 3} ${y}H${x + 12}M${x} ${y - 12}V${y - 3}M${x} ${y + 3}V${y + 12}`; html += `<path class="crosshair back" d="${d}"/><path class="crosshair" d="${d}"/>`; }
   overlay.innerHTML = html;
@@ -516,6 +541,10 @@ function move(at, e) {
   if (!action) {
     if (sketch.length) { const p = snap(at, e); onFrame(() => { hover = sketch.length ? p : null; drawOverlay(); }); }
     else showGrip(at);
+  } else if (action.kind === 'pan' && (action.turns ??= state.projection === 'globe' && !!toLonLat(action.at))) {
+    // A drag on the globe turns it. A drag beside it moves it, as on the other maps.
+    const pan = action;
+    onFrame(() => { if (action === pan) { turnGlobe(pan.at, at); pan.at = at; } });
   } else if (action.kind === 'pan') {
     state.x += at[0] - action.at[0]; state.y += at[1] - action.at[1]; action.at = at;
     onFrame(place);
@@ -951,8 +980,9 @@ function drawMapPanel() {
   for (const key of ['title', 'subtitle', 'credit']) if ($(`#m-${key}`).value !== page[key]) $(`#m-${key}`).value = page[key];
   $('#m-legend').checked = page.legend; $('#m-script').value = page.script; $('#m-words').value = page.words; $('#m-words').disabled = !page.legend;
   document.querySelectorAll('[data-place]').forEach((s) => { s.value = page.places[s.dataset.place]; });
-  $('#centre-value').textContent = `${state.centre[0]}°`;
+  drawCentre();
 }
+function drawCentre() { $('#centre').value = state.centre[0]; $('#centre-value').textContent = `${Math.round(state.centre[0])}°`; }
 $('#crop-shapes').replaceChildren(...Object.entries(CROPS).map(([shape, name]) => {
   const b = element(`<button data-crop="${shape}">${name}</button>`);
   b.onclick = () => chooseCrop(shape);

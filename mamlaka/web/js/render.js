@@ -37,7 +37,9 @@ export function makeView(d3, name = 'equal-earth', centre = [0, 0]) {
       return d3.geoPath(projection).digits(4)({ type: 'Sphere' }) ?? '';
     } finally { projection.precision(0.05).clipExtent(whole); }
   };
-  return { d3, projection, path, outline, height: bottom - top, paths: new WeakMap(), shapes: new WeakMap() };
+  /** Is this longitude and latitude on the side that faces the user? Only the globe has a far side. */
+  const faces = (place) => name !== 'globe' || d3.geoDistance(place, centre) < Math.PI / 2;
+  return { d3, projection, path, outline, faces, height: bottom - top, paths: new WeakMap(), shapes: new WeakMap() };
 }
 
 // Lines between two points are straight in longitude and latitude. Add points so that they stay so.

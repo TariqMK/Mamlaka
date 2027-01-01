@@ -34,6 +34,7 @@ Choose the projection at the top of the **Map** tab: Equal Earth, Natural Earth,
 
 - **Equal Earth** shows the true size of each land. New maps start with it.
 - **Mercator** stops at 60° south, so it does not show Antarctica. Land that you draw there stays in the project, and the other projections show it.
+- **Globe** turns when you drag it with the **Select** tool. With another tool, hold Space and drag. Drag the empty space beside the globe to move the whole globe.
 
 ### Urdu and Arabic
 

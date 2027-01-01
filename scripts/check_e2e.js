@@ -394,6 +394,40 @@
       return { redraw_ms: times };
     },
 
+    /** A drag turns the globe, a drag beside it moves it, and nothing on the far side can be seen or picked. */
+    async globe() {
+      const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms)), centre = () => state.centre.join();
+      const choose = (v) => { const e = $('#projection'); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); };
+      const old = state.doc, drag = async (from, to, more) => { fire('pointerdown', from, more); for (const part of [0.3, 0.6, 1]) { fire('pointermove', from.map((v, i) => v + (to[i] - v) * part), more); await frame(); await frame(); } fire('pointerup', to, more); };
+      m.setDoc({ ...old, page: { ...old.page, crop: { ...old.page.crop, shape: 'world' } } });
+      choose('globe'); state.centre = [20, 0]; m.drawBase(); m.fit(); keyOn('v'); await wait(300);
+      const coast = () => $('#land-shape').getAttribute('d').length, sharp = coast(), from = at(0, -20), to = [from[0] + 60, from[1] + 40], x = state.x;
+      await drag(from, to);
+      const light = coast(), end = at(0, -20);
+      assert(Math.hypot(end[0] - to[0], end[1] - to[1]) < 1, `The land did not follow the mouse: ${end} is not ${to}`);
+      assert(state.x === x && light < sharp / 2, 'The globe moved, or the light map was not used');
+      assert(Number($('#centre').value) === Math.round(state.centre[0] / 5) * 5, 'The Centre slider did not follow');
+      await wait(400); assert(coast() > light * 2, 'The complete map did not come back');
+      assert(await m.library.flush() && JSON.parse(m.written()).map.center.join() === centre(), 'The side of the globe was not saved');
+      let c = centre(); await drag([5, 5], [45, 5]); assert(centre() === c && Math.abs(state.x - x - 40) < 1, 'A drag beside the globe did not move it'); m.fit();
+      // The pen draws with the left button, so Space or the middle button turns the globe.
+      keyOn('p'); c = centre(); await drag(at(state.centre[0], 0), [300, 300], { button: 1 }); assert(centre() !== c, 'The middle button did not turn the globe'); keyOn('v');
+      state.centre = [-160, -30]; m.drawBase(); await wait(200);
+      assert(!at(20, 30).some(Number.isFinite), 'The far side of the globe is on the screen');
+      // The crop frame must not go to the far side.
+      state.centre = [20, 20]; m.drawBase(); m.setDoc({ ...state.doc, page: { ...state.doc.page, crop: { shape: '1:1', at: [20, 20], width: 300, ratio: 1 } } });
+      for (let i = 0; i < 12; i++) await drag([stage.clientWidth / 2 - 100, stage.clientHeight / 2], [stage.clientWidth / 2 + 100, stage.clientHeight / 2]);
+      assert(state.view.faces([20, 20]), 'The crop frame went to the far side');
+      m.setDoc({ ...state.doc, page: { ...state.doc.page, crop: { ...old.page.crop, shape: 'world' } } });
+      const speed = async () => { let p = [stage.clientWidth / 2, stage.clientHeight / 2]; fire('pointerdown', p); const r = await frames(60, (i) => { p = [p[0] + (i % 40 < 20 ? 5 : -5), p[1] + 1]; fire('pointermove', p); }); fire('pointerup', p); await wait(300); return r; };
+      state.centre = [40, 20]; m.drawBase(); m.fit(); state.region = null; m.refresh(); const whole = await speed();
+      m.zoom(6, [stage.clientWidth / 2, stage.clientHeight / 2]); await wait(300); const close = await speed();
+      state.centre = [40, 20]; m.drawBase(); m.fit(); await wait(200); // For the picture.
+      this.globeDone = () => { state.centre = [0, 0]; choose('equal-earth'); m.setDoc(old); m.fit(); };
+      return { whole, close };
+    },
+    async globe_end() { this.globeDone(); await frame(); return state.projection; },
+
     async load() {
       const empires = [];
       for (let i = 1; i <= 20; i++) empires.push(m.newEmpire(i, empires));

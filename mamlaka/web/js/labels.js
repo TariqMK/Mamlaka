@@ -126,7 +126,7 @@ export function placeLabels(view, { map, empires, theme }, { drawn, land, unit, 
     view.masks.set(e.id, { mask, paths, trim: e.trim });
     const auto = bestPlace(mask, { ...box, height: box.height + Math.abs(bend) }, SMALLEST * unit, LARGEST * unit, frame), size = label.size ?? auto.size;
     const [x, y] = label.at ? view.projection(label.at) : [auto.x, auto.y - (bend * size) / 2];
-    if (label.at && (y < 0 || y > view.height)) return [];
+    if (label.at && (y < 0 || y > view.height || !view.faces(label.at))) return [];
     return [{ id: e.id, free: !label.at, label: e.name, name, x, y, size, rotate: label.rotate, curve: label.curve, spacing, width: box.width * size, height: box.height * size }];
   });
   // Small names can land on each other. Move the smaller automatic one up or down.

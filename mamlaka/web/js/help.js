@@ -9,7 +9,7 @@ const SHORTCUTS = {
   Tools: [['Select', 'V'], ['Pen', 'P'], ['Freehand', 'F'], ['Country', 'C'], ['Split', 'S'], ['Crop', 'K']],
   Drawing: [['Close the shape', 'Enter'], ['Cancel', 'Esc'], ['Delete the chosen point', 'Delete'], ['Draw without snapping', `${ALT} + click`]],
   'Map without a mouse': [['Move the crosshair', 'Arrow keys'], ['Move it far', `${SHIFT} + arrows`], ['Move it 1 pixel', `${ALT} + arrows`], ['Click, pick up or put down', 'Space'], ['Add a point to a border', 'Enter']],
-  View: [['Move the map', 'Space + drag'], ['Zoom in or out', '+', '-'], ['Show the whole page', '0']],
+  View: [['Move the map, or turn the globe', 'Space + drag'], ['Zoom in or out', '+', '-'], ['Show the whole page', '0']],
   Project: [['Projects', COMMAND, 'O'], ['Save now', COMMAND, 'S'], ['Export', COMMAND, 'E'], ['Undo', COMMAND, 'Z'], ['Redo', COMMAND, SHIFT, 'Z'], ['This list', '?']],
   'Empire list': [['Choose an empire', 'Up', 'Down'], ['Change the order', ALT, 'Up', 'Down']],
 };
