@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mamlaka</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/d3-array.min.js"></script>
+<script src="vendor/d3-geo.min.js"></script>
+<script src="vendor/d3-geo-projection.min.js"></script>
+<script nomodule src="js/old-webview.js"></script>
+<script type="module" src="js/errors.js"></script>
+<script type="module" src="js/help.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header>
+  <h1>Mamlaka</h1>
+  <button id="open-library">Projects</button>
+  <input id="title" type="text" dir="auto" aria-label="Project title" autocomplete="off" maxlength="120">
+  <span id="saved" role="status"></span>
+  <button id="undo" title="Undo">Undo</button>
+  <button id="redo" title="Redo">Redo</button>
+  <span class="grow"></span>
+  <button id="open-help">Help</button>
+  <button id="open-export">Export</button>
+  <button id="version" title="Check for updates" aria-description="Check GitHub for a newer release."></button>
+</header>
+<div id="options">
+  <div id="draw-options" class="row" hidden>
+    <div class="segments" role="group" aria-label="Add or cut"><button data-effect="add">Add</button><button data-effect="cut">Cut</button></div>
+    <span class="adding">as</span>
+    <div id="draw-control" class="segments adding" role="group" aria-label="Control type"></div>
+    <span class="adding">over claimed land</span>
+    <div class="segments adding" role="group" aria-label="Covered land"><button data-mode="take" title="Replace the other claim">Take</button><button data-mode="dispute" title="Both empires claim the land">Dispute</button><button data-mode="empty" title="Leave claimed land alone">Only empty land</button></div>
+  </div>
+  <div id="region-options" class="row"></div>
+  <div id="crop-options" class="row" hidden>
+    <div id="crop-shapes" class="segments" role="group" aria-label="Shape of the crop frame"></div>
+    <button id="crop-fit">Fit to empires</button>
+    <span id="crop-help">Drag the frame to move it. Drag a corner to change its size.</span>
+  </div>
+  <p id="hint"></p>
+</div>
+<main>
+  <nav id="tools" aria-label="Tools">
+    <button data-tool="select" title="Select (V)">Select</button>
+    <button data-tool="pen" title="Pen (P)">Pen</button>
+    <button data-tool="freehand" title="Freehand (F)">Freehand</button>
+    <button data-tool="country" title="Country (C)">Country</button>
+    <button data-tool="split" title="Split (S)">Split</button>
+    <button data-tool="crop" title="Crop (K)">Crop</button>
+  </nav>
+  <div id="stage" tabindex="0" role="application" aria-label="Map. Use the arrow keys to move the crosshair and Space to click." aria-describedby="status"><p id="help">Loading the map…</p><p id="status" role="status"></p></div>
+  <aside>
+    <div class="tabs" role="tablist" aria-label="Side panel">
+      <button role="tab" id="tab-empires" aria-controls="panel-empires" aria-selected="true">Empires</button>
+      <button role="tab" id="tab-map" aria-controls="panel-map" aria-selected="false">Map</button>
+    </div>
+    <section id="panel-empires" role="tabpanel" aria-labelledby="tab-empires">
+    <ul id="empire-list" aria-label="Empires"></ul>
+    <button id="new-empire">New empire</button>
+    <form id="settings" aria-label="Settings of the selected empire">
+      <label class="field"><span>Name</span><input id="e-name" type="text" dir="auto" autocomplete="off"></label>
+      <label class="field"><span>Dates</span><input id="e-dates" type="text" dir="auto" autocomplete="off" placeholder="Optional"></label>
+      <div class="segments" role="group" aria-label="Settings to show"><button type="button" data-part-of="style">Style</button><button type="button" data-part-of="label">Label</button></div>
+      <div id="style-fields" class="fields">
+      <div class="field"><span>Fill</span><input id="e-fill" type="color" aria-label="Fill colour"><select id="e-pattern" aria-label="Fill pattern"></select></div>
+      <label class="field"><span>Opacity</span><input id="e-opacity" type="range" min="0.1" max="1" step="0.05"><output id="e-opacity-value"></output></label>
+      <div class="field"><span>Border</span><input id="e-border" type="color" aria-label="Border colour"><select id="e-border-style" aria-label="Border style"></select></div>
+      <label class="field"><span>Width</span><input id="e-width" type="range" min="0.5" max="6" step="0.5"><output id="e-width-value"></output></label>
+      <label class="check"><input id="e-trim" type="checkbox"> Trim to the coast</label>
+      </div>
+      <div id="label-fields" class="fields">
+        <label class="check"><input id="l-visible" type="checkbox"> Show the label</label>
+        <label class="field"><span>Text</span><input id="l-text" type="text" dir="auto" autocomplete="off"></label>
+        <label class="field"><span>Size</span><input id="l-size" type="range" min="8" max="120" step="1"><output id="l-size-value"></output></label>
+        <label class="field"><span>Rotate</span><input id="l-rotate" type="range" min="-90" max="90" step="1"><output id="l-rotate-value"></output></label>
+        <label class="field"><span>Curve</span><input id="l-curve" type="range" min="-1" max="1" step="0.05"><output id="l-curve-value"></output></label>
+        <label class="field"><span>Stretch</span><input id="l-stretch" type="range" min="0" max="1.5" step="0.05"><output id="l-stretch-value"></output></label>
+        <button type="button" id="l-auto">Place automatically</button>
+      </div>
+      <div class="actions"><button type="button" id="duplicate">Duplicate</button><button type="button" id="delete">Delete</button></div>
+    </form>
+    </section>
+    <form id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+      <h2>Theme</h2>
+      <div id="theme-list"></div>
+      <div id="save-theme" class="field"><input id="theme-name" type="text" dir="auto" autocomplete="off" aria-label="Name of your theme" placeholder="Name your theme" maxlength="40"><button type="button" id="keep-theme">Save theme</button></div>
+      <p id="theme-status" role="status"></p>
+      <h2>Colours</h2>
+      <div id="theme-colours"></div>
+      <h2>Show</h2>
+      <div id="layers-shown"></div>
+      <h2>Text on the map</h2>
+      <label class="field"><span>Title</span><input id="m-title" type="text" dir="auto" autocomplete="off" placeholder="Optional"></label>
+      <label class="field"><span>Subtitle</span><input id="m-subtitle" type="text" dir="auto" autocomplete="off" placeholder="Optional"></label>
+      <label class="field"><span>Credit</span><input id="m-credit" type="text" dir="auto" autocomplete="off" placeholder="Optional"></label>
+      <label class="field"><span>Urdu, Arabic</span><select id="m-script" title="The style of Urdu and Arabic letters"></select></label>
+      <label class="check"><input id="m-legend" type="checkbox"> Show the legend</label>
+      <label class="field"><span>Legend in</span><select id="m-words"></select></label>
+      <h2>Position</h2>
+      <label class="field"><span>Title</span><select data-place="title"></select></label>
+      <label class="field"><span>Legend</span><select data-place="legend"></select></label>
+      <label class="field"><span>Credit</span><select data-place="credit"></select></label>
+      <h2>World</h2>
+      <label class="field"><span>Projection</span><select id="projection"></select></label>
+      <label class="field"><span>Centre</span><input id="centre" type="range" min="-180" max="180" step="5" value="0"><output id="centre-value"></output></label>
+    </form>
+  </aside>
+</main>
+<dialog id="library" aria-labelledby="library-title">
+  <div class="title"><h2 id="library-title">Projects</h2><button data-close>Close</button></div>
+  <ul id="project-list"></ul>
+  <p id="library-status" role="status"></p>
+  <div class="actions"><button id="new-project">New project</button><button id="import-project">Import a file</button><button id="save-copy">Save a copy</button></div>
+</dialog>
+<dialog id="export" aria-labelledby="export-title">
+  <div class="title"><h2 id="export-title">Export</h2><button data-close>Close</button></div>
+  <div id="preview"><img id="preview-image" alt="Preview of the exported map"></div>
+  <label class="field"><span>PNG size</span><select id="png-width"></select></label>
+  <label class="check"><input id="transparent" type="checkbox"> Transparent background</label>
+  <div class="actions"><button id="export-svg">Save SVG</button><button id="export-png">Save PNG</button></div>
+</dialog>
+<dialog id="folder-problem" aria-labelledby="folder-title">
+  <h2 id="folder-title">Mamlaka cannot save here</h2>
+  <p id="folder-text"></p>
+  <div class="actions"><button id="choose-folder">Choose another folder</button></div>
+</dialog>
+<dialog id="about" aria-labelledby="about-title">
+  <div class="title"><h2 id="about-title">About Mamlaka</h2><button data-close>Close</button></div>
+  <p class="plain">Draw the empires of the world. <span id="about-version"></span></p>
+  <h3>Your maps are private</h3>
+  <p>Mamlaka works without the internet. It has no account and does not track you. Your projects and a log file stay in one folder on this computer:</p>
+  <p id="about-folder" class="path"></p>
+  <p>Only two things use the internet, and only when you select them. The version number asks GitHub for the latest release. “Report a Problem…” opens a form in your browser. You need a free GitHub account to send it.</p>
+  <h3>The base map</h3>
+  <p>Land, water and modern borders are from Natural Earth. Natural Earth draws borders by who controls the land, and some of these borders are disputed. They are not the opinion of Mamlaka.</p>
+  <p>Coasts, rivers and lakes are as they are today. In older periods some were in other places. Turn off “Trim to the coast” to draw an empire past the modern coast.</p>
+  <h3>Free software</h3>
+  <p>You can use, share and change Mamlaka under the GNU General Public License, version 3 or later. It comes without any warranty.</p>
+  <details id="licences"><summary>Licences of libraries, fonts and icons</summary><pre id="licence-text" tabindex="0">Loading…</pre></details>
+  <div class="actions"><button id="about-shortcuts">Keyboard shortcuts</button><button id="view-logs">View Logs</button><button id="report-problem">Report a Problem…</button></div>
+  <p id="about-status" role="status"></p>
+</dialog>
+<dialog id="shortcuts" aria-labelledby="shortcuts-title">
+  <div class="title"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button data-close>Close</button></div>
+  <div id="shortcut-list" tabindex="0" role="region" aria-labelledby="shortcuts-title"></div>
+</dialog>
+<dialog id="update" aria-labelledby="update-title">
+  <div class="title"><h2 id="update-title">Check for updates</h2><button data-close>Close</button></div>
+  <p id="update-headline" class="plain"></p>
+  <p id="update-detail"></p>
+  <details id="update-notes"><summary>What is new</summary><pre tabindex="0"></pre></details>
+  <div class="actions"><button id="open-release">Open release page</button></div>
+</dialog>
+<dialog id="log-problem" aria-labelledby="log-title">
+  <div class="title"><h2 id="log-title">View Logs</h2><button data-close>Close</button></div>
+  <p id="log-text"></p>
+  <p id="log-path" class="path"></p>
+  <div class="actions"><button id="copy-path">Copy Path</button></div>
+</dialog>
+<dialog id="failure" aria-labelledby="failure-title" aria-describedby="failure-text">
+  <h2 id="failure-title"></h2>
+  <p id="failure-text"></p>
+  <details><summary>Details</summary><pre id="failure-details" tabindex="0"></pre></details>
+  <div class="actions"><button id="failure-continue">Continue</button><button id="failure-reload">Reload</button><button id="failure-copy">Copy details</button></div>
+</dialog>
+</body>
+</html>

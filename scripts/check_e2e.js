@@ -1,0 +1,486 @@
+// The steps of scripts/check_e2e.py that run inside the app window.
+(() => {
+  const m = window.mamlaka, { state, planar: P } = m, stage = document.querySelector('#stage');
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const fire = (type, [x, y], more = {}) => {
+    const r = stage.getBoundingClientRect();
+    const E = type === 'dblclick' ? MouseEvent : PointerEvent;
+    stage.dispatchEvent(new E(type, { bubbles: true, clientX: x + r.left, clientY: y + r.top, button: 0, detail: 1, pointerId: 1, ...more }));
+  };
+  stage.setPointerCapture = () => {}; // Made-up pointers cannot be captured.
+  const keyOn = (k, more) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...more }));
+  const at = (lon, lat) => m.toScreen([lon * 1e5, lat * 1e5]);
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
+  const round = (v) => Math.round(v * 10) / 10;
+
+  /** Time between frames while `step` runs once for each frame. */
+  async function frames(count, step) {
+    const times = [];
+    await frame(); let last = await frame();
+    const start = last;
+    for (let i = 0; i < count && last - start < 3000; i++) { step(i); const now = await frame(); times.push(now - last); last = now; }
+    count = times.length;
+    times.sort((a, b) => a - b);
+    const mean = times.reduce((a, b) => a + b) / count;
+    return { fps: round(1000 / mean), middle_ms: round(times[count >> 1]), slowest_5_percent_ms: round(times[Math.floor(count * 0.95)]) };
+  }
+  const wobble = (lon, lat, w, h, n, seed) => Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * 2 * Math.PI, r = 1 + 0.12 * Math.sin(a * 7 + seed) + 0.06 * Math.sin(a * 17 + seed * 3);
+    return [lon + w * r * Math.cos(a), lat + h * r * Math.sin(a)];
+  });
+  /** The window must really show every region, border and empire, or the speed results mean nothing. */
+  const shown = () => {
+    const { map, empires } = state.doc, count = (s) => document.querySelectorAll(s).length;
+    const box = [...document.querySelectorAll('#world [data-region]')].filter((p) => p.getBBox().width > 0).length;
+    assert(box === map.regions.size, `The window shows ${box} of ${map.regions.size} regions`);
+    assert(count('#world [data-border]') === map.borders.size, 'The window does not show every border');
+    assert(count('#empire-list li') === empires.length, 'The list does not show every empire');
+  };
+  const claims = () => [...state.doc.map.regions.values()];
+
+  window.checks = {
+    async draw() {
+      keyOn('p');
+      for (const p of [[-5, 36], [20, 36], [25, 50], [0, 52]]) fire('pointerdown', at(...p));
+      keyOn('Enter');
+      assert(claims().length === 1, 'The pen made no region');
+      document.querySelector('#new-empire').click();
+      keyOn('f');
+      const line = wobble(30, 45, 14, 9, 120, 1).map((p) => at(...p));
+      fire('pointerdown', line[0]); line.forEach((p) => fire('pointermove', p)); await frame(); fire('pointerup', line[0]);
+      assert(claims().length === 2, 'The freehand tool made no region');
+      const two = state.doc.map;
+      assert([...two.borders.values()].some((b) => b.left && b.right), 'The regions share no border');
+      document.querySelector('#new-empire').click();
+      keyOn('c'); fire('pointerdown', at(78, 22));
+      const withCountry = claims().length;
+      assert(withCountry > 2, `The country tool made no region. ${document.querySelector('#status').textContent}`);
+      document.querySelector('[data-mode=dispute]').click();
+      keyOn('p');
+      for (const p of [[28, 40], [75, 15], [75, 35], [38, 50]]) fire('pointerdown', at(...p), { altKey: true });
+      fire('dblclick', at(38, 50));
+      assert(claims().some((r) => Object.keys(r.claims).length === 2), 'Dispute made no disputed region');
+      const beforeSplit = claims().length;
+      keyOn('s');
+      for (const p of [[10, 30], [12, 58]]) fire('pointerdown', at(...p), { altKey: true });
+      document.querySelector('#empire-list .pick').click();
+      keyOn('Enter');
+      assert(claims().length === beforeSplit + 1, `The split tool did not divide the region. ${document.querySelector('#status').textContent}`);
+      const last = JSON.stringify(P.toJSON(state.doc.map));
+      for (let i = 0; i < 50; i++) keyOn('z', { metaKey: true });
+      assert(claims().length === 0, 'Undo did not return to the empty map');
+      for (let i = 0; i < 50; i++) keyOn('z', { metaKey: true, shiftKey: true });
+      assert(JSON.stringify(P.toJSON(state.doc.map)) === last, 'Redo did not return to the last map');
+      shown();
+      return `${claims().length} regions`;
+    },
+
+    async drag() {
+      // Drag a point on a shared border with the pointer, then check both neighbours.
+      const b = [...state.doc.map.borders.values()].filter((x) => x.left && x.right && x.points.length > 4)[0];
+      keyOn('v');
+      state.region = b.left; m.refresh();
+      const index = b.points.length >> 1, from = m.toScreen(b.points[index]), to = [from[0] + 6, from[1] + 2];
+      fire('pointerdown', from); fire('pointermove', to); await frame(); await frame(); fire('pointerup', to);
+      const after = state.doc.map.borders.get(b.id);
+      assert(after !== b && after.points[index].join() !== b.points[index].join(), 'The point did not move');
+      assert(P.check(state.doc.map).length === 0, 'The map check failed after a drag');
+      return 'moved';
+    },
+
+    async empires() {
+      const $ = (q) => document.querySelector(q), list = () => state.doc.empires.map((e) => e.name).join();
+      const set = (q, value, type = 'change') => { $(q).value = value; $(q).dispatchEvent(new Event(type, { bubbles: true })); };
+      const start = state.doc, steps = state.past.length;
+      $('#empire-list .pick').click();
+      set('#e-name', 'Ottoman Empire'); set('#e-dates', '1299 to 1922');
+      assert(state.doc.empires[0].name === 'Ottoman Empire' && $('#empire-list .pick').textContent.trim() === 'Ottoman Empire' && state.doc.empires[0].dates === '1299 to 1922', 'The name or dates did not change');
+      for (const v of ['0.6', '0.5', '0.4']) set('#e-opacity', v, 'input');
+      set('#e-opacity', '0.4');
+      assert(state.past.length === steps + 3, 'A slider move must be one undo step');
+      set('#e-pattern', 'dots'); set('#e-border-style', 'dashed'); set('#e-width', '3');
+      await frame(); await frame();
+      const id = state.doc.empires[0].id;
+      assert($(`#patterns #dots-${id}`) && $(`#world #empire-${id}-borders [stroke-width="3"][stroke-dasharray]`), 'The map does not show the new style');
+      $('#duplicate').click();
+      assert(list().startsWith('Ottoman Empire copy,Ottoman Empire'), 'Duplicate failed');
+      assert(!claims().some((r) => state.empire in r.claims), 'A copy must have no land');
+      // Reorder with the pointer, then with the keyboard.
+      const rows = [...document.querySelectorAll('#empire-list li')], y = (r) => r.getBoundingClientRect().top + 18;
+      const go = (type, target, clientY) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: 1100, clientY }));
+      const [a, b] = [y(rows[0]), y(rows[2])];
+      go('pointerdown', rows[0].querySelector('.pick'), a); go('pointermove', window, b); go('pointerup', window, b);
+      assert(state.doc.empires[2].name === 'Ottoman Empire copy', 'Dragging a row did not reorder the list');
+      const copy = $(`[data-id="${state.doc.empires[2].id}"] .pick`);
+      copy.focus(); copy.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
+      assert(state.doc.empires[1].name === 'Ottoman Empire copy', 'The keyboard did not reorder the list');
+      // Locked land is safe from drawing and from dragging.
+      const first = state.doc.empires[0].id, land = JSON.stringify(P.toJSON(state.doc.map));
+      $(`[data-id="${first}"] [data-part=locked]`).click();
+      keyOn('v'); state.region = claims().find((r) => first in r.claims).id; m.refresh();
+      const border = [...state.doc.map.borders.values()].find((x) => [x.left, x.right].includes(state.region) && x.points.length);
+      const from = m.toScreen(border.points[0]);
+      fire('pointerdown', from); fire('pointermove', [from[0] + 20, from[1] + 20]); await frame(); await frame(); fire('pointerup', from);
+      assert(JSON.stringify(P.toJSON(state.doc.map)) === land && /locked/.test($('#status').textContent), 'A locked border moved');
+      assert($('#delete') && [...document.querySelectorAll('#region-options button')].some((x) => x.disabled), 'Locked claims can be changed');
+      $(`[data-id="${first}"] [data-part=locked]`).click();
+      // Change the control type of a region, then hide the empire.
+      $('#region-options [data-control=vassal]').click();
+      assert(state.doc.map.regions.get(state.region).claims[first] === 'vassal' && $(`#patterns #vassal-${first}`), 'The control type did not change');
+      $(`[data-id="${first}"] [data-part=visible]`).click();
+      assert(!$(`#world #empire-${first}`), 'A hidden empire is still drawn');
+      $(`[data-id="${first}"] .pick`).click(); $('#delete').click();
+      assert(!claims().some((r) => first in r.claims), 'Delete left land behind');
+      while (state.past.length > steps) keyOn('z', { metaKey: true });
+      assert(state.doc === start, 'Undo did not return to the start');
+      // Leave a good example in the window for the picture.
+      for (let i = 0; i < 12; i++) keyOn('z', { metaKey: true, shiftKey: true });
+      const r = claims().find((x) => Object.keys(x.claims).length === 1);
+      m.fit(); m.zoom(3.2, at(38, 38)); state.region = r.id; m.refresh();
+      await new Promise((done) => setTimeout(done, 300));
+      return list();
+    },
+
+    async finished_map() {
+      const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const set = (q, value, type = 'change') => { $(q).value = value; $(q).dispatchEvent(new Event(type, { bubbles: true })); };
+      const colour = (q) => getComputedStyle($(q)).fill, start = state.past.length, land = JSON.stringify(P.toJSON(state.doc.map));
+      // Themes: one click changes the sea, the land and the letters. One undo brings them back.
+      $('#tab-map').click();
+      const dark = colour('#sea path');
+      document.querySelectorAll('.theme > button')[1].click(); await frame();
+      assert(state.doc.page.theme === 'parchment' && colour('#sea path') === 'rgb(211, 204, 175)' && dark === 'rgb(22, 32, 43)', `The sea is ${colour('#sea path')}, before ${dark}`);
+      assert(state.past.length === start + 1, 'A theme must be one undo step');
+      set('[data-colour=sea]', '#c9d6d3', 'input'); set('[data-colour=sea]', '#c9d6d3'); await frame(); await frame();
+      assert(colour('#sea path') === 'rgb(201, 214, 211)' && !$('#save-theme').hidden, 'The sea colour did not change');
+      set('#theme-name', 'My paper'); $('#keep-theme').click();
+      assert(document.querySelectorAll('.theme').length === 5 && $('#save-theme').hidden, 'The theme was not saved');
+      document.querySelector('.theme .icon').click(); assert(document.querySelectorAll('.theme').length === 4, 'The theme was not deleted');
+      $('#theme-status button').click(); assert(document.querySelectorAll('.theme').length === 5, 'Undo did not bring the theme back');
+      $('[data-show=rivers]').click(); assert(!$('#world #rivers'), 'The rivers are still shown'); $('[data-show=rivers]').click();
+      // Title, subtitle, credit and legend.
+      set('#m-title', 'The eastern Mediterranean'); set('#m-subtitle', 'سلطنتِ عثمانیہ, around 1550');
+      assert($('#words #map-title') && $('#words #map-legend') && $('#words #map-credit'), 'A part of the page is missing');
+      // Labels: drag one on the map, then bend, turn and stretch it, then place it automatically again.
+      $('#tab-empires').click(); m.fit(); m.zoom(2.5, at(35, 42)); keyOn('v'); await wait(200);
+      const l = { ...m.places().toSorted((a, b) => b.size - a.size)[0] }, on = [l.x * state.k + state.x, l.y * state.k + state.y], to = [on[0] + 40, on[1] + 25];
+      const steps = state.past.length, label = () => state.doc.empires.find((e) => e.id === l.id).label;
+      fire('pointerdown', on);
+      for (const part of [0.3, 0.6, 1]) { fire('pointermove', [on[0] + 40 * part, on[1] + 25 * part]); await frame(); await frame(); }
+      fire('pointerup', to);
+      const now = m.places().find((x) => x.id === l.id);
+      assert(label().at && Math.hypot(now.x - l.x - 40 / state.k, now.y - l.y - 25 / state.k) < 0.01 && state.past.length === steps + 1, 'The name did not follow the pointer');
+      assert(!$('#label-fields').hidden && state.empire === l.id, 'A click on a name must open its settings');
+      for (const v of ['0.1', '0.3', '0.5']) set('#l-curve', v, 'input');
+      set('#l-curve', '0.5'); set('#l-rotate', '-12'); set('#l-size', '30'); set('#l-stretch', '0.2');
+      assert(state.past.length === steps + 5 && label().curve === 0.5 && label().rotate === -12 && label().stretch === 0.2, 'The name settings did not change');
+      assert(Math.abs(Number($('#l-size').value) - 30) < 1, 'The size does not show the chosen size');
+      set('#l-text', 'سلطنتِ عثمانیہ'); assert($(`#label-${l.id} path`).getBBox().width > 0, 'The Urdu name is not drawn');
+      set('#l-text', '中'); assert(/do not have 中/.test($('#status').textContent), 'A missing character was not reported');
+      while (state.past.length > steps) keyOn('z', { metaKey: true });
+      assert(!label().at && JSON.stringify(P.toJSON(state.doc.map)) === land, 'Undo did not restore the name');
+      // Crop: choose a shape, move it, change its size.
+      keyOn('k'); $('[data-crop="16:9"]').click(); await wait(200);
+      const f = m.frame(), corner = [(f.x + f.width) * state.k + state.x, (f.y + f.height) * state.k + state.y], inside = [corner[0] - 60, corner[1] - 60];
+      const ratio = (b) => b.width / b.height;
+      assert(Math.abs(ratio(f) - 16 / 9) < 1e-6, 'The frame is not 16:9');
+      fire('pointerdown', inside); fire('pointermove', [inside[0] - 20, inside[1]]); fire('pointerup', inside);
+      assert(Math.abs(m.frame().x - f.x + 20 / state.k) < 0.02, 'The frame did not move');
+      const moved = m.frame(), grip = [corner[0] - 20, corner[1]];
+      fire('pointerdown', grip); fire('pointermove', [grip[0] + 40, grip[1]]); fire('pointerup', grip);
+      const big = m.frame();
+      assert(big.width > moved.width && Math.abs(ratio(big) - 16 / 9) < 1e-6 && Math.abs(big.x - moved.x) < 0.02, 'The corner did not change the size');
+      $('[data-crop="custom"]').click(); $('[data-crop="1:1"]').click(); assert(ratio(m.frame()) === 1, 'The frame is not square');
+      $('[data-crop="16:9"]').click(); $('#crop-fit').click(); m.fit(); await wait(200);
+      assert(stage.clientWidth >= m.frame().width * state.k, 'The frame does not fit in the window');
+      shown();
+      return `${m.places().length} names`;
+    },
+    async same_picture() {
+      // The preview, the PNG and the window must show the same page. Compare them pixel by pixel.
+      const f = m.frame(), w = 1280, h = Math.round((1280 * f.height) / f.width), pixels = async (source) => {
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(source, 0, 0, w, h); return x.getImageData(0, 0, w, h).data;
+      };
+      document.querySelector('#tab-map').click();
+      await m.openExport(); await frame();
+      // A new image, because the web view keeps a smaller copy of the one on screen.
+      const whole = new Image(); whole.src = document.querySelector('#preview-image').src; await whole.decode();
+      const a = await pixels(whole), b = await pixels(await createImageBitmap(await m.makeExport('png', 1280)));
+      let sum = 0; for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+      const difference = sum / a.length, ink = new Set(); for (let i = 0; i < a.length; i += 4) ink.add(`${a[i]},${a[i + 1]},${a[i + 2]}`);
+      assert(ink.size > 100, 'The preview is empty');
+      assert(difference < 1, `The preview and the PNG differ by ${difference}`);
+      const svg = await (await m.makeExport('svg')).text();
+      assert(!/var\(|<text|NaN/.test(svg), 'The SVG is not complete');
+      return { mean_difference_of_255: Math.round(difference * 1000) / 1000 };
+    },
+
+    async keyboard() {
+      // Draw, select, move and crop with keys only, as a person without a mouse does.
+      const $ = (q) => document.querySelector(q), start = state.doc, wait = () => new Promise((r) => setTimeout(r, 60));
+      document.querySelector('#export').close(); $('#tab-empires').click();
+      const key = (k, more = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }));
+      const go = async (x, y) => { // Large steps first, then single pixels.
+        const cross = () => $('#overlay .crosshair').getAttribute('d').match(/^M(-?[\d.]+) (-?[\d.]+)/).slice(1).map(Number).map((v, i) => v + (i ? 0 : 12));
+        if (!$('#overlay .crosshair')) key('ArrowRight');
+        for (let i = 0; i < 400; i++) {
+          const [cx, cy] = cross(), dx = x - cx, dy = y - cy, far = Math.max(Math.abs(dx), Math.abs(dy));
+          if (far < 1) break;
+          const across = Math.abs(dx) >= Math.abs(dy), size = across ? Math.abs(dx) : Math.abs(dy);
+          key(across ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : dy > 0 ? 'ArrowDown' : 'ArrowUp', { shiftKey: size >= 50, altKey: size < 10 });
+        }
+        await wait();
+      };
+      m.setDoc({ ...state.doc, map: P.emptyMap(), page: { ...state.doc.page, crop: { ...state.doc.page.crop, shape: 'world' } } }); m.fit(); stage.focus();
+      assert(document.activeElement === stage, 'The map cannot have the keyboard focus');
+      const e = state.doc.empires.find((x) => x.visible && !x.locked); state.empire = e.id;
+      // An Urdu keyboard sends other letters for the same keys.
+      key('ح', { code: 'KeyP' }); assert(state.tool === 'pen', 'P does not work with an Urdu keyboard');
+      for (const p of [[300, 200], [460, 200], [460, 330], [300, 330]]) { await go(...p); key(' ', { altKey: true }); }
+      key('Enter'); await wait();
+      assert(claims().length === 1, `The keyboard drew no region. ${$('#status').textContent}`);
+      key('v'); await go(380, 300); key(' '); await wait();
+      assert(state.region, 'Space did not select the region');
+      const steps = state.past.length, shape = JSON.stringify(P.toJSON(state.doc.map));
+      await go(300, 200); key(' '); await go(270, 180); key('Escape'); await wait();
+      assert(JSON.stringify(P.toJSON(state.doc.map)) === shape && state.past.length === steps, 'Esc did not cancel the move');
+      await go(300, 200); key(' '); await go(270, 180); key(' '); await wait();
+      assert(JSON.stringify(P.toJSON(state.doc.map)) !== shape && state.past.length === steps + 1, `The point did not move. ${$('#status').textContent}`);
+      const corners = () => [...state.doc.map.borders.values()].reduce((n, b) => n + b.points.length, 0), had = corners();
+      await go(460, 265); key('Enter'); await wait(); assert(corners() === had + 1, 'Enter did not add a point');
+      key('Delete'); await wait(); assert(corners() === had, 'Delete did not remove the point');
+      const l = { ...m.places()[0] }; assert(l, 'There is no name');
+      const on = [l.x * state.k + state.x, l.y * state.k + state.y];
+      await go(...on); key(' '); await go(on[0] + 30, on[1] + 20); key(' '); await wait();
+      assert(state.doc.empires.find((x) => x.id === e.id).label.at, 'The name did not move');
+      const k0 = state.k; key('+'); assert(state.k > k0, '+ did not zoom in'); key('0'); assert(Math.abs(state.k - k0) < 1e-9, '0 did not show the page');
+      // Space still presses a focused button, and a shortcut list opens with ?.
+      $('#tab-map').focus(); assert(key(' '), 'The map took Space away from a button');
+      stage.focus(); key('?'); await wait(); assert($('#shortcuts').open, 'The shortcut list did not open');
+      $('#shortcuts').close();
+      key('ز', { code: 'KeyS', ctrlKey: true }); await wait();
+      // Every control can have the focus and has a name.
+      const silent = [...document.querySelectorAll('button, input, select, summary')].filter((c) => c.tabIndex >= 0 && !(c.getAttribute('aria-label') || c.textContent.trim() || c.labels?.length || c.title || c.ariaLabelledByElements?.length));
+      assert(!silent.length, `No name: ${silent.map((c) => c.id || c.outerHTML.slice(0, 60)).join(', ')}`);
+      await go(420, 260); await wait();
+      window.afterKeyboard = () => { while (state.doc !== start && state.past.length) document.querySelector('#undo').click(); };
+      return `${$('#status').textContent || 'no message'}`;
+    },
+    async help_screens() {
+      const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      window.afterKeyboard?.(); m.fit();
+      window.openHelp('shortcuts'); assert($('#shortcuts').open, 'No shortcut list');
+      window.openHelp('about'); assert(!$('#shortcuts').open && $('#about').open, 'About did not open');
+      assert(/^Version \d/.test($('#about-version').textContent) && /data$/.test($('#about-folder').textContent), 'About is not complete');
+      $('#licences').open = true; await wait(300);
+      const text = $('#licence-text').textContent; assert(/HarfBuzz/.test(text) && /SIL OPEN FONT/i.test(text), 'The licences are missing');
+      $('#licences').open = false; await wait(50);
+      assert($('#version').title === 'Check for updates' && $('#view-logs').title.startsWith('Show the log file in'), 'The help buttons are not ready');
+      window.showLogProblem({ path: '/a/Mamlaka.log', problem: 'a test' }); assert($('#log-problem').open && $('#log-path').textContent === '/a/Mamlaka.log', 'No path to the log file');
+      // The real check needs the internet, so check_e2e.py answers in its place.
+      $('#version').click(); assert($('#version').disabled && $('#version').textContent === 'checking…', 'The check did not start');
+      for (let i = 0; i < 50 && !$('#update').open; i++) await wait(100);
+      assert($('#update').open && /is available/.test($('#update-headline').textContent) && $('#update-notes pre').textContent === 'Notes' && $('#version').classList.contains('newer') && /^v\d/.test($('#version').textContent), 'The update was not shown');
+      return `${Math.round(text.length / 1024)} KB of licences`;
+    },
+    async unexpected_error() {
+      const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      document.querySelectorAll('dialog[open]').forEach((d) => d.close()); await m.library.flush();
+      const before = m.written();
+      setTimeout(() => { throw new Error('A test of the error window'); }); Promise.reject(new Error('A second error'));
+      await wait(100);
+      assert($('#failure').open && /is saved/.test($('#failure-text').textContent) && /A test of the error/.test($('#failure-details').textContent) && /A second error/.test($('#failure-details').textContent), 'The error was not explained');
+      assert(m.written() === before, 'The error changed the project');
+      window.afterPicture = () => $('#failure-continue').click();
+      return $('#failure-title').textContent;
+    },
+    async urdu_map() {
+      const $ = (q) => document.querySelector(q), set = (q, v) => { $(q).value = v; $(q).dispatchEvent(new Event('change', { bubbles: true })); };
+      window.afterPicture?.(); assert(!$('#failure').open, 'The error window did not close');
+      const start = state.past.length;
+      $('#tab-map').click(); document.querySelectorAll('.theme > button')[1].click();
+      set('#m-title', 'سلطنتیں اور سرحدیں'); set('#m-subtitle', '۱۵۵۰ء کے قریب'); set('#m-words', 'ur');
+      for (const p of ['title', 'legend']) { const s = $(`[data-place=${p}]`); s.value = s.value.replace('left', 'right'); s.dispatchEvent(new Event('change')); }
+      const names = ['سلطنتِ عثمانیہ', 'سلطنتِ عثمانیہ', 'صفوی سلطنت', 'مغلیہ سلطنت'];
+      m.setDoc({ ...state.doc, empires: state.doc.empires.map((e, i) => ({ ...e, name: names[i] ?? e.name, dates: '' })) });
+      const nastaliq = $('#map-legend').innerHTML; set('#m-script', 'NotoNaskh'); await frame();
+      assert($('#map-legend').innerHTML !== nastaliq, 'The letter style did not change');
+      set('#m-script', 'auto'); m.fit(); await new Promise((r) => setTimeout(r, 300));
+      assert(!/do not have/.test($('#status').textContent), $('#status').textContent);
+      window.afterUrdu = () => { while (state.past.length > start) $('#undo').click(); };
+      return `${m.places().length} names`;
+    },
+
+    async projects() {
+      window.afterUrdu?.();
+      document.querySelector('#export').close();
+      const $ = (q) => document.querySelector(q), { library } = m, until = async (test, what) => {
+        for (let i = 0; i < 200; i++) { if (test()) return; await new Promise((r) => setTimeout(r, 20)); }
+        throw new Error(`Waited too long: ${what}. ${$('#library-status').textContent} ${$('#status').textContent}`);
+      };
+      const title = (text) => { $('#title').value = text; $('#title').dispatchEvent(new Event('change')); };
+      const files = () => [...document.querySelectorAll('#project-list li')].map((li) => li.dataset.file);
+      const row = (file, n) => document.querySelectorAll(`#project-list [data-file="${file}"] button`)[n];
+      title('Two empires: 1550');
+      await until(() => $('#saved').textContent === 'Saved' && library.status().file === 'Two empires- 1550.mamlaka', 'the first save');
+      const first = m.written();
+      $('#open-library').click(); await until(() => files().length === 2, 'the list');
+      row('Two empires- 1550.mamlaka', 1).click(); await until(() => files().length === 3, 'the copy');
+      $('#new-project').click(); await until(() => !$('#library').open, 'a new project');
+      assert(!claims().length && library.status().file === null && !state.past.length, 'The new project is not empty');
+      // Two quick changes, then open another project at once: the change must still be saved.
+      document.querySelector('#new-empire').click(); title('Second');
+      $('#open-library').click(); await until(() => files().includes('Second.mamlaka'), 'the save before the list');
+      row('Two empires- 1550.mamlaka', 0).click(); await until(() => !$('#library').open, 'the first project');
+      assert(m.written() === first, 'The project changed between save and open');
+      // A damaged file stays as it is, and the open project stays open.
+      $('#open-library').click(); await until(() => files().length === 4, 'the list again');
+      row('Broken.mamlaka', 0).click(); await until(() => /cannot be opened.*copy/.test($('#library-status').textContent), 'the message about the broken file');
+      assert(m.written() === first && $('#library').open, 'The broken file replaced the open project');
+      // Delete the open project, then undo.
+      row('Two empires- 1550.mamlaka', 2).click(); await until(() => /Moved/.test($('#library-status').textContent), 'the delete');
+      assert(!files().includes('Two empires- 1550.mamlaka') && !claims().length, 'The deleted project is still open');
+      $('#library-status button').click(); await until(() => /is back/.test($('#library-status').textContent), 'the undo');
+      assert(m.written() === first, 'Undo did not bring back the same project');
+      $('#save-copy').click(); await until(() => /Saved a copy/.test($('#library-status').textContent), 'the copy outside');
+      return files().join(', ');
+    },
+    async import_file() {
+      const $ = (q) => document.querySelector(q);
+      // The replaced file dialog gives Copy.mamlaka, which does not exist: a clear message, no change.
+      $('#import-project').click(); await new Promise((r) => setTimeout(r, 300));
+      const message = $('#library-status').textContent;
+      assert(/no longer there/.test(message), `Unexpected message: ${message}`);
+      $('#library').close();
+      return message;
+    },
+
+    async failed_save() {
+      // A full disk: the change stays in the window, the user is told, and the next save includes it.
+      const api = window.pywebview.api, real = api.save_project, saved = document.querySelector('#saved');
+      api.save_project = async () => ({ error: 'No space left on device' });
+      document.querySelector('#new-empire').click(); const count = state.doc.empires.length;
+      assert(!(await m.library.flush()) && saved.textContent === 'Not saved', 'A failed save was not shown');
+      assert(/No space left/.test(document.querySelector('#status').textContent), 'The reason was not shown');
+      document.querySelector('#open-library').click(); await new Promise((r) => setTimeout(r, 200));
+      document.querySelector('#new-project').click(); await new Promise((r) => setTimeout(r, 200));
+      assert(state.doc.empires.length === count, 'Unsaved work was replaced by a new project');
+      document.querySelector('#library').close();
+      api.save_project = real;
+      assert(await m.library.flush() && saved.textContent === 'Saved', 'The change was not saved afterwards');
+      keyOn('z', { metaKey: true }); await m.library.flush();
+      document.querySelector('#tab-empires').click(); return 'told the user, kept the change';
+    },
+
+    async projections() {
+      const times = {};
+      for (const name of ['natural-earth', 'mercator', 'globe', 'equal-earth']) {
+        state.projection = name; const t = performance.now(); m.drawBase(); m.fit(); await frame(); times[name] = round(performance.now() - t);
+      }
+      return { redraw_ms: times };
+    },
+
+    async load() {
+      const empires = [];
+      for (let i = 1; i <= 20; i++) empires.push(m.newEmpire(i, empires));
+      let map = P.emptyMap();
+      const times = [];
+      for (let row = 0; row < 15; row++) for (let col = 0; col < 20; col++) {
+        const t = performance.now(), n = (Math.floor(row / 3) * 4 + Math.floor(col / 5));
+        // Neighbours of one empire use different control types, so that they stay separate regions.
+        const control = ['core', 'vassal', 'uncertain'][(col + 2 * row) % 3];
+        map = P.addLand(map, P.prepareRing(wobble(-12 + col * 8.2, -32 + row * 6.8, 4.9, 4.1, 90, row * 20 + col)), { empire: empires[n].id, mode: 'empty', control });
+        times.push(performance.now() - t);
+      }
+      m.setDoc({ ...state.doc, map, empires, count: 20 }); m.fit();
+      state.region = null; m.refresh(); await frame(); shown();
+      const last = times.slice(-50).sort((a, b) => a - b), t = performance.now(); P.check(map);
+      let points = 0; for (const b of map.borders.values()) points += b.points.length;
+      return { empires: 20, regions: map.regions.size, borders: map.borders.size, points, draw_near_the_end_ms: round(last[25]), check_ms: round(performance.now() - t) };
+    },
+
+    async add_shape() {
+      const out = {};
+      for (const [name, size, n] of [['small', 5, 60], ['large', 45, 400]]) {
+        const before = state.doc, t = performance.now();
+        const map = P.addLand(before.map, P.prepareRing(wobble(50, 20, size, size * 0.7, n, 2)), { empire: 'e1', mode: 'take' });
+        const geometry = performance.now() - t;
+        m.setDoc({ ...before, map }); await frame(); await frame();
+        out[name] = { geometry_ms: round(geometry), until_drawn_ms: round(performance.now() - t) };
+        m.setDoc(before); await frame();
+      }
+      return out;
+    },
+
+    async themes_large() {
+      const out = {};
+      for (const theme of ['parchment', 'atlas', 'print', 'modern-dark']) {
+        const t = performance.now(); m.setDoc({ ...state.doc, page: { ...state.doc.page, theme } }); await frame(); await frame(); out[theme] = Math.round(performance.now() - t);
+      }
+      const e = state.doc.empires[0], t = performance.now();
+      m.setDoc({ ...state.doc, empires: state.doc.empires.map((x) => (x === e ? { ...e, label: { ...e.label, curve: 0.3 } } : x)) }); await frame(); await frame();
+      assert(m.places().length === 20, 'Not every empire has a name');
+      return { ms_until_drawn: out, label_ms: Math.round(performance.now() - t) };
+    },
+    async autosave() {
+      // Frames while a large project saves itself after every change.
+      const t = performance.now(), size = m.written().length, write = performance.now() - t, { doc } = state;
+      const smooth = await frames(90, (i) => { if (i % 30 === 0) m.library.changed(); });
+      assert(await m.library.flush(), 'The large project was not saved');
+      const s = performance.now(); m.library.changed(); await m.library.flush();
+      m.setDoc(doc);
+      return { file_kb: Math.round(size / 1024), prepare_ms: round(write), whole_save_ms: round(performance.now() - s), ...smooth };
+    },
+    async idle() { return frames(60, () => {}); },
+    async pan_world() { shown(); m.fit(); await frame(); return frames(90, (i) => { state.x += i % 30 < 15 ? 6 : -6; m.place(); }); },
+    async zoom_in() { m.fit(); await frame(); const c = at(45, 30); return frames(60, () => m.zoom(1.05, c)); },
+    async pan_close() {
+      m.fit(); const c = at(20, 42); m.zoom(8, c); await frame();
+      return frames(90, (i) => { state.x += i % 30 < 15 ? 8 : -8; m.place(); });
+    },
+    async drag_world() { m.fit(); await frame(); return dragFrames(); },
+    async drag_close() { m.fit(); m.zoom(8, at(20, 42)); await frame(); return dragFrames(); },
+
+    async export_files() {
+      m.fit(); const out = {};
+      for (const [kind, width] of [['svg', 4000], ['png', 4000]]) {
+        document.querySelector('#png-width').value = String(width);
+        const t = performance.now();
+        await m.exportAs(kind);
+        out[`${kind}_${width}_ms`] = Math.round(performance.now() - t);
+        out[`${kind}_message`] = document.querySelector('#status').textContent;
+        assert(out[`${kind}_message`].startsWith('Saved'), out[`${kind}_message`]);
+      }
+      return out;
+    },
+
+    async largest_png() {
+      const out = {}, { page: R } = m;
+      for (const width of [8000, 12000, 16000, 20000]) {
+        const height = Math.round(width / 2), t = performance.now();
+        try {
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#FF0000"/></svg>`;
+          const image = await createImageBitmap(await R.pngFile({ svg, width, height })), c = document.createElement('canvas');
+          c.width = c.height = 1;
+          const x = c.getContext('2d'); x.drawImage(image, width - 2, height - 2, 1, 1, 0, 0, 1, 1);
+          out[width] = { correct: x.getImageData(0, 0, 1, 1).data.join() === '255,0,0,255', ms: Math.round(performance.now() - t) };
+        } catch (error) { out[width] = String(error); }
+      }
+      return out;
+    },
+  };
+
+  async function dragFrames() {
+    const inside = ([x, y]) => x > 50 && y > 50 && x < stage.clientWidth - 50 && y < stage.clientHeight - 50;
+    const b = [...state.doc.map.borders.values()].find((x) => x.left && x.right && x.points.length > 8 && inside(m.toScreen(x.points[4])));
+    assert(b, 'No border is in the window');
+    shown();
+    const from = m.toScreen(b.points[4]), before = state.doc.map;
+    state.tool = 'select'; state.region = b.left; m.refresh();
+    m.setAction({ kind: 'drag', ref: { border: b.id, index: 4 }, from, to: null, before });
+    const result = await frames(90, (i) => m.dragTo([from[0] + 3 * Math.sin(i / 5), from[1] + 3 * Math.cos(i / 5)]));
+    m.setAction(null); m.refresh();
+    return result;
+  }
+})();
