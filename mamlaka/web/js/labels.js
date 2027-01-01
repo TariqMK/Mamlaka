@@ -139,6 +139,17 @@ export function placeLabels(view, { map, empires, theme }, { drawn, land, unit, 
   return places;
 }
 
+/**
+ * A name for the window. `zoomed` is how much larger the map is than when the whole page fits in the window.
+ * A large name then stops growing, so that it does not cover the land. `real` keeps its size for the settings. Files never use this.
+ */
+export function inWindow(l, zoomed, unit) {
+  const real = l.real ?? l.size, size = Math.min(real, Math.max(LARGEST * unit, real) / Math.max(1, zoomed));
+  // Always start from the same shape, so that rounding never adds up.
+  const shape = l.shape ?? [l.width / l.size, l.height / l.size];
+  return { ...l, real, shape, size, width: shape[0] * size, height: shape[1] * size };
+}
+
 /** Is this point, in world units, on the name? `reach` makes small names easier to pick. */
 export function onLabel(l, [x, y], reach = 0) {
   const a = (-l.rotate * Math.PI) / 180, dx = x - l.x, dy = y - l.y, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a);

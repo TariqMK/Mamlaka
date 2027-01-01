@@ -441,6 +441,37 @@
       return { file_kb: Math.round(size / 1024), prepare_ms: round(write), whole_save_ms: round(performance.now() - s), ...smooth };
     },
     async idle() { return frames(60, () => {}); },
+    async detail() {
+      // Zoom in and the detailed map appears. Zoom out and it goes. Moving must stay smooth, with 20 empires on the map.
+      const { crop } = state.doc.page, wait = (ms) => new Promise((r) => setTimeout(r, ms)), coast = () => document.querySelector('#land-shape').getAttribute('d').length;
+      m.setDoc({ ...state.doc, page: { ...state.doc.page, crop: { ...crop, shape: 'world' } } }); m.fit(); await wait(200);
+      assert(!m.near(), 'The world must not use the detailed map');
+      const whole = JSON.stringify(m.places()), words = async () => (await (await m.makeExport('svg', 4000)).text()).split('id="labels"')[1], written = await words();
+      const world = coast(), out = {}, go = async (lon, lat, k) => {
+        const [x, y] = at(lon, lat), w = stage.clientWidth / 2, h = stage.clientHeight / 2;
+        state.x += w - x; state.y += h - y; m.place(); m.zoom(k / state.k, [w, h]);
+        for (let i = 0; i < 50 && !m.near(); i++) await wait(100);
+        await wait(250);
+      };
+      for (const [name, lon, lat, k] of [['region', 25, 39, 12], ['country', 12, 43, 40], ['city', 29, 41, 250]]) {
+        m.fit(); await wait(200); await go(lon, lat, k);
+        assert(m.near() && coast() !== world, `${name}: the detailed map did not appear`);
+        const tall = Math.max(...m.places().map((l) => l.size * state.k));
+        assert(tall < 70, `${name}: a name is ${Math.round(tall)} pixels high`);
+        out[name] = { coast_kb: Math.round(coast() / 1000), pan: await frames(60, () => { state.x -= 12; state.y -= 3; m.place(); }) };
+      }
+      m.fit(); await wait(250);
+      assert(!m.near() && coast() === world, 'The map of the world did not come back');
+      assert(JSON.stringify(m.places()) === whole, 'The names did not get their size back');
+      await go(25, 39, 40); assert(await words() === written, 'The zoom changed the names in the export'); m.fit(); await wait(250);
+      // A small crop frame exports the detailed map.
+      m.setDoc({ ...state.doc, page: { ...state.doc.page, crop: { shape: '16:9', at: [25, 39], width: 40, ratio: 16 / 9 } } });
+      let t = performance.now(); const svg = await (await m.makeExport('svg', 4000)).text(); out.svg_ms = Math.round(performance.now() - t);
+      t = performance.now(); out.png_kb = Math.round((await m.makeExport('png', 4000)).size / 1000); out.png_ms = Math.round(performance.now() - t);
+      assert(svg.match(/id="land-shape" d="([^"]+)"/)[1].length !== world && out.png_kb > 50, 'The export has no detail');
+      m.setDoc({ ...state.doc, page: { ...state.doc.page, crop } }); m.fit();
+      return out;
+    },
     async pan_world() { shown(); m.fit(); await frame(); return frames(90, (i) => { state.x += i % 30 < 15 ? 6 : -6; m.place(); }); },
     async zoom_in() { m.fit(); await frame(); const c = at(45, 30); return frames(60, () => m.zoom(1.05, c)); },
     async pan_close() {

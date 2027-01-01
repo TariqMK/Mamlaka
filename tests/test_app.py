@@ -11,7 +11,7 @@ def test_page_and_its_files_are_served():
     client = app.create_server().test_client()
     assert client.get("/api/about").json["version"].startswith("v")
     for name in ("", "style.css", "js/app.js", "js/planar.js", "js/render.js", "js/library.js", "js/project.js", "js/text.js", "js/errors.js", "js/help.js", "licences.txt", "icon.png", "js/page.js", "vendor/d3-geo.min.js", "fonts/NotoNastaliq.ttf",
-                 "data/base-50m.json", "data/countries.json"):
+                 "data/base-50m.json", "data/base-10m.json", "data/countries.json"):
         assert client.get(f"/{name}").status_code == 200, name
     assert client.get("/../app.py").status_code == 404
 

@@ -22,6 +22,10 @@ Neighbours share one border, so there are no gaps between them. Move a shared bo
 
 Choose a theme, add a title, and crop the map to the shape that you need. The legend makes itself. Save the map as a PNG picture, or as an SVG file that stays sharp at every size.
 
+### From the whole world to one region
+
+Zoom in, or crop to a small area, and Mamlaka changes to a more detailed map by itself. Small islands, bays and rivers appear. The export has the same detail. It works best for regions and countries. A single city still looks simple.
+
 ### Four ways to show the world
 
 Choose the projection at the top of the **Map** tab: Equal Earth, Natural Earth, Mercator or Globe. Empires stay on the same land when you change it.
@@ -53,7 +57,14 @@ Mamlaka is for Windows 10 or later, macOS 13 or later on a Mac with Apple Silico
 2. Download the file for your system: `windows-x64.exe`, `macos-arm64.zip` or `linux-x64.tar.gz`.
 3. On macOS and Linux, unpack the file.
 4. Move the app to a folder that you own. The app makes its `Mamlaka-data` folder there.
-5. Open the app.
+5. Open the app. Windows and macOS show a warning the first time. See the steps for your system.
+
+### Opening on Windows
+
+Mamlaka isn't signed with a certificate, so Windows can show a blue "Windows protected your PC" window the first time you open it. This is expected and doesn't mean the app is harmful.
+
+1. Click **More info**.
+2. Click **Run anyway**. You only need to do this once for each version.
 
 ### Opening on macOS
 

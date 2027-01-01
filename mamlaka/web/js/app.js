@@ -3,7 +3,8 @@ import { addLand, borderPoints, cutLand, deletePoint, dragTest, empiresAtPoint, 
   movePointUnchecked, outlines, prepareRing, regionAt, removeClaim, removeEmpire, setControl, splitLand, toGrid } from './planar.js';
 import { borderPath, layers, linePath, makeView, patternTransform, PROJECTIONS, regionPath, shapes, swatch, WORLD } from './render.js';
 import { CORNERS, CROPS, WORDS, cropFrame, furniture, labelPlaces, pageUnit, pngFile, ratioOf, svgFile } from './page.js';
-import { AUTO_LABEL, drawLabels, labelTransform, onLabel } from './labels.js';
+import { contains, detailPaths, grown, isSmall, unpack } from './detail.js';
+import { AUTO_LABEL, drawLabels, inWindow, labelTransform, onLabel } from './labels.js';
 import { COLOURS, edgeColour, isTheme, liveTheme, resolveTheme, setVariables, THEMES } from './themes.js';
 import { loadFonts, missing, SCRIPTS } from './text.js';
 import { openShortcuts } from './help.js';
@@ -39,19 +40,40 @@ stage.insertAdjacentHTML('beforeend', `<svg width="0" height="0"><defs id="defs"
 const world = $('#world'), overlay = $('#overlay'), groups = PARTS.map((id) => $(`#${id}`)), parts = groups.map((g) => g.parentNode);
 const scene = () => {
   const { map, empires, page } = state.doc;
-  return { map, empires, page, base, show: page.show, theme: liveTheme(resolveTheme(page)), k: state.k, live: true };
+  return { map, empires, page, base, detail: near?.paths, show: page.show, theme: liveTheme(resolveTheme(page)), k: state.k, live: true };
 };
 const frame = () => cropFrame(state.view, state.doc.page.crop);
 
 // What the window shows now. Only the parts that changed are drawn again.
 let shown = {}, places = [];
-function drawBase() { state.view = makeView(d3, state.projection, state.centre); shown = {}; draw(); }
+function drawBase() { state.view = makeView(d3, state.projection, state.centre); shown = {}; near = null; draw(); }
+
+// Small areas use the detailed map. Its file is large, so it is loaded when it is first needed.
+let near = null, detail = null, detailLoading = null;
+const loadDetail = () => (detailLoading ??= data('base-10m').then((d) => { detail = unpack(d); }, (error) => { detailLoading = null; throw error; }));
+/** Draw the land, sea and lines again when the window needs more or less detail, or another part of it. */
+function updateDetail() {
+  const { w, h, mx, my, x, y, k } = painted, area = { x: -(x + mx) / k, y: -(y + my) / k, width: (w + 2 * mx) / k, height: (h + 2 * my) / k };
+  if (!isSmall({ width: w / k, height: h / k })) { if (near) { near = null; drawGround(); } return; }
+  if (!detail) {
+    loadDetail().then(updateDetail, (error) => window.logLine('warning', 'map', `The detailed map could not be loaded. ${error.message}`));
+    return;
+  }
+  const sharp = k * devicePixelRatio;
+  if (near && contains(near.area, area) && sharp < near.k * 2 && sharp > near.k / 4) return;
+  const started = performance.now(), wide = grown(area, 0.15);
+  near = { area: wide, k: sharp, paths: detailPaths(state.view, detail, wide, sharp) };
+  drawGround();
+  const took = performance.now() - started;
+  if (took > 300) window.logLine('warning', 'map', `The detailed map was slow: ${Math.round(took)} ms`);
+}
+function drawGround(l = layers(state.view, { ...scene(), empires: [] })) { $('#defs').innerHTML = l.defs; $('#below').innerHTML = l.below; $('#over').innerHTML = l.sea; $('#above').innerHTML = l.above; }
 function draw() {
   const { map, empires, page } = state.doc, theme = resolveTheme(page), ground = JSON.stringify([page.show, theme.lines]), colours = JSON.stringify(theme);
   if (colours !== shown.colours) setVariables(document.documentElement.style, theme);
   if (ground !== shown.ground || map !== shown.map || empires !== shown.empires) {
     const l = layers(state.view, scene());
-    if (ground !== shown.ground) { $('#defs').innerHTML = l.defs; $('#below').innerHTML = l.below; $('#over').innerHTML = l.sea; $('#above').innerHTML = l.above; }
+    if (ground !== shown.ground) drawGround(l);
     $('#patterns').innerHTML = l.patterns; $('#middle').innerHTML = l.empires; $('#whole').innerHTML = l.untrimmed;
   }
   shown = { ground, colours, map, empires };
@@ -59,8 +81,14 @@ function draw() {
 }
 function drawWords() {
   const s = scene(), f = frame();
-  places = labelPlaces(state.view, s, f);
+  places = labelPlaces(state.view, s, f).map((l) => inWindow(l, state.k / fitZoom(f), pageUnit(f)));
   $('#words').innerHTML = `<g id="labels">${drawLabels(places, s.theme)}</g>${furniture(s, f)}`;
+}
+/** Change the size of the names after a zoom. */
+function sizeWords() {
+  const f = frame(), zoomed = state.k / fitZoom(f), unit = pageUnit(f);
+  places = places.map((l) => inWindow(l, zoomed, unit));
+  for (const l of places) $(`#label-${l.id}`).setAttribute('transform', labelTransform(l));
 }
 /** Draw the empires again after a cancelled drag, which changed their shapes directly. */
 function drawEmpires() { shown.map = null; draw(); }
@@ -91,12 +119,15 @@ function settle() {
   for (const svg of parts) Object.assign(svg.style, { left: `${-mx}px`, top: `${-my}px`, width: `${w + 2 * mx}px`, height: `${h + 2 * my}px`, transform: 'none' });
   for (const g of groups) g.setAttribute('transform', `translate(${state.x + mx} ${state.y + my}) scale(${state.k})`);
   for (const p of document.querySelectorAll('#patterns .map-pattern')) p.setAttribute('patternTransform', patternTransform(state.k, p.dataset.turn));
+  updateDetail(); sizeWords();
   drawOverlay();
 }
+/** The zoom that shows the whole page. */
+const fitZoom = (f) => Math.min(stage.clientWidth / f.width, stage.clientHeight / f.height) * (state.doc.page.crop.shape === 'world' ? 0.99 : 0.9);
 function fit() {
   const { clientWidth: w, clientHeight: h } = stage;
   const f = frame();
-  state.k = Math.min(w / f.width, h / f.height) * (state.doc.page.crop.shape === 'world' ? 0.99 : 0.9);
+  state.k = fitZoom(f);
   state.x = w / 2 - (f.x + f.width / 2) * state.k; state.y = h / 2 - (f.y + f.height / 2) * state.k;
   place();
 }
@@ -733,7 +764,7 @@ const FIELDS = [
   ['#e-width', (e) => String(e.border.width), (v, e) => ({ border: { ...e.border, width: Number(v) } })],
 ];
 /** The size on the page, in page pixels. An automatic size shows the size that was found. */
-const labelSize = (e) => { const unit = pageUnit(frame()); return (e.label.size ?? places.find((l) => l.id === e.id)?.size ?? 24 * unit) / unit; };
+const labelSize = (e) => { const unit = pageUnit(frame()); return (e.label.size ?? places.find((l) => l.id === e.id)?.real ?? 24 * unit) / unit; };
 const signed = (v, unit) => `${v > 0 ? '+' : ''}${v}${unit}`;
 const LABEL_FIELDS = [
   ['#l-text', (e) => e.label.text, (v) => ({ text: v.trim() })],
@@ -906,9 +937,10 @@ $('#centre').onchange = (e) => { state.centre = [Number(e.target.value), 0]; dra
 // ---------------------------------------------------------------- export
 
 const sizes = (width) => { const f = frame(), long = Math.max(f.width, f.height); return [Math.round((width * f.width) / long), Math.round((width * f.height) / long)]; };
-const picture = (width) => svgFile(state.view, { ...state.doc, base, transparent: $('#transparent').checked }, width);
+const picture = (width) => svgFile(state.view, { ...state.doc, base, detail, transparent: $('#transparent').checked }, width);
 /** `long` is the long side in pixels. The SVG, the PNG and the preview come from one function. */
 async function makeExport(kind, long = Number($('#png-width').value)) {
+  if (isSmall(frame())) await loadDetail();
   const file = picture(sizes(long)[0]);
   return kind === 'svg' ? new Blob([file.svg], { type: 'image/svg+xml' }) : pngFile(file);
 }
@@ -973,5 +1005,5 @@ window.logLine('info', 'page', `Ready in ${Math.round(performance.now())} ms. Sc
 new ResizeObserver(() => settle()).observe(stage);
 
 // For the end-to-end check in scripts/check_e2e.py.
-window.mamlaka = { library, written: () => writeProject(state), state, setDoc, refresh, place, fit, zoom, drawBase, makeExport, exportAs, dragTo, countries, toScreen, newEmpire, base,
+window.mamlaka = { library, written: () => writeProject(state), state, setDoc, refresh, place, fit, zoom, drawBase, makeExport, exportAs, dragTo, countries, toScreen, newEmpire, base, near: () => near, loadDetail,
   places: () => places, frame, openExport, chooseCrop, setAction: (a) => { action = a; }, planar: await import('./planar.js'), page: await import('./page.js') };

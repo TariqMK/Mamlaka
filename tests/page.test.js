@@ -6,7 +6,7 @@ import * as geo from 'd3-geo';
 import { geoStitch } from 'd3-geo-projection';
 import { addLand, emptyMap, prepareRing } from '../mamlaka/web/js/planar.js';
 import { newEmpire } from '../mamlaka/web/js/empires.js';
-import { AUTO_LABEL, onLabel } from '../mamlaka/web/js/labels.js';
+import { AUTO_LABEL, inWindow, onLabel } from '../mamlaka/web/js/labels.js';
 import { cropFrame, labelPlaces, legendRows, newPage, pageUnit, svgFile, WORDS } from '../mamlaka/web/js/page.js';
 import { makeView } from '../mamlaka/web/js/render.js';
 import { loadFonts, measure, missing, textPath, wrap } from '../mamlaka/web/js/text.js';
@@ -181,4 +181,13 @@ test('Mercator stops north of Antarctica, and land beyond the cut does no harm',
   assert.ok(file(view).includes('id="label-e1"'), 'Equal Earth must show the far south');
   const frame = cropFrame(cut, { shape: '1:1', at: [0, -80], width: 100, ratio: 1 });
   assert.ok(Math.abs(frame.y + 50 - cut.height) < 0.01, 'The crop frame is outside the map');
+});
+
+test('a large name stops growing in the window when the map is zoomed in, and comes back', () => {
+  const l = { id: 'e1', x: 1, y: 2, size: 20, width: 100, height: 15 }, same = inWindow(l, 1, 0.8), close = inWindow(same, 10, 0.8), small = inWindow({ ...l, size: 2, width: 10, height: 1.5 }, 10, 0.8);
+  assert.deepEqual([same.size, same.real, same.width, same.height], [20, 20, 100, 15]);
+  assert.ok(Math.abs(close.size - 4.64) < 1e-9 && Math.abs(close.width / close.size - 5) < 1e-9 && close.real === 20);
+  assert.equal(small.size, 2, 'A small name grows with the map until it is easy to read');
+  assert.deepEqual(inWindow(close, 1, 0.8), same);
+  assert.equal(inWindow({ ...l, size: 90 }, 1, 0.8).size, 90, 'A size that the user chose stays when the page fits the window');
 });

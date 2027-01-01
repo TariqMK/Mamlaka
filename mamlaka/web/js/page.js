@@ -1,4 +1,5 @@
 // The finished page: the crop frame, title, legend and credit, and the complete SVG and PNG files.
+import { detailPaths, grown, isSmall } from './detail.js';
 import { inked, drawLabels, placeLabels } from './labels.js';
 import { disputes, keyShape, layers, shapes, basePaths, WORLD } from './render.js';
 import { measure, textPath, wrap } from './text.js';
@@ -129,10 +130,11 @@ export function labelPlaces(view, scene, frame) {
   return placeLabels(view, scene, { drawn: shapes(view, scene.map), land: basePaths(view, scene.base).land, unit: pageUnit(frame), frame });
 }
 
-/** A complete SVG file, `width` pixels wide. Every size follows the page, so all widths look the same. */
-export function svgFile(view, { map, empires, base, page, transparent }, width) {
+/** A complete SVG file, `width` pixels wide. Every size follows the page, so all widths look the same. `detail` is the detailed map. */
+export function svgFile(view, { map, empires, base, detail, page, transparent }, width) {
   const theme = resolveTheme(page), scene = { map, empires, base, page, theme, show: page.show }, frame = cropFrame(view, page.crop);
-  const height = Math.round((width * frame.height) / frame.width), unit = pageUnit(frame), l = layers(view, { ...scene, k: 1 / unit });
+  const height = Math.round((width * frame.height) / frame.width), unit = pageUnit(frame), fine = detail && isSmall(frame) && detailPaths(view, detail, grown(frame, 0.05), Math.max(width, 4000) / frame.width);
+  const l = layers(view, { ...scene, detail: fine, k: 1 / unit });
   // The clip is on its own group. Some viewers, such as macOS Preview, ignore the transform otherwise.
   const at = `transform="scale(${Number((width / frame.width).toPrecision(8))}) translate(${n(-frame.x * 100) / 100} ${n(-frame.y * 100) / 100})"`;
   const background = transparent ? '' : `<rect id="background" width="${width}" height="${height}" fill="${theme.background}"/>`;

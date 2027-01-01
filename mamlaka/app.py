@@ -361,6 +361,7 @@ def web_view():
 # Draws a real picture, so the map, the fonts, the text engine and the link to Python must all work.
 SELF_TEST_JS = """window.selfTest = null; (async () => {
   const size = async (kind) => (await window.mamlaka.makeExport(kind, 2000)).size;
+  await window.mamlaka.loadDetail();
   const licences = (await (await fetch('licences.txt')).text()).length;
   window.selfTest = { svg: await size('svg'), png: await size('png'), licences, version: document.querySelector('#version').textContent };
 })().catch((e) => { window.selfTest = { error: String(e) }; }); null"""

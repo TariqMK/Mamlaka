@@ -29,7 +29,15 @@ export function makeView(d3, name = 'equal-earth', centre = [0, 0]) {
   }
   const path = d3.geoPath(projection).digits(3);
   const [[, top], [, bottom]] = path.bounds({ type: 'Sphere' });
-  return { d3, projection, path, height: bottom - top, paths: new WeakMap(), shapes: new WeakMap() };
+  /** The outline of the part of the map inside an area. */
+  const outline = ({ x, y, width, height }) => {
+    const whole = projection.clipExtent(), [[x0, y0], [x1, y1]] = whole ?? [[-Infinity, -Infinity], [Infinity, Infinity]];
+    try {
+      projection.precision(0.002).clipExtent([[Math.max(x, x0), Math.max(y, y0)], [Math.min(x + width, x1), Math.min(y + height, y1)]]);
+      return d3.geoPath(projection).digits(4)({ type: 'Sphere' }) ?? '';
+    } finally { projection.precision(0.05).clipExtent(whole); }
+  };
+  return { d3, projection, path, outline, height: bottom - top, paths: new WeakMap(), shapes: new WeakMap() };
 }
 
 // Lines between two points are straight in longitude and latitude. Add points so that they stay so.
@@ -166,10 +174,11 @@ export function swatch(empire, control = 'core', width = 30, height = 20) {
  * The layers of the map, each as SVG text.
  * k is the zoom. Live drawings keep line widths with vector-effect; files use plain widths,
  * because vector-effect does not work in every editor.
+ * `detail` has the paths of the detailed map, for a small area.
  */
-export function layers(view, { map, empires, base, theme = THEMES['modern-dark'], show = {}, k = 1, live = false }) {
+export function layers(view, { map, empires, base, detail, theme = THEMES['modern-dark'], show = {}, k = 1, live = false }) {
   const shown = { rivers: true, lakes: true, borders: true, graticule: false, sea: true, ...show };
-  const p = basePaths(view, base);
+  const p = { ...basePaths(view, base), ...detail };
   const line = (width, dash) => (live
     ? `stroke-width="${width}" vector-effect="non-scaling-stroke"${dash ? ` stroke-dasharray="${dash.join(' ')}"` : ''}`
     : `stroke-width="${fine(width / k)}"${dash ? ` stroke-dasharray="${dash.map((d) => fine(d / k)).join(' ')}"` : ''}`);
