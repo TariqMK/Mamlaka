@@ -72,8 +72,14 @@ VIEWS = {
       click('#tab-map'); document.querySelectorAll('.theme > button')[1].click();
       set('#m-title', 'Three crowns'); set('#m-subtitle', 'An invented world, around 1550');
       tool('k');""",
+    "detailed-map": """
+      const { page } = m.state.doc;
+      m.setDoc({ ...m.state.doc, page: { ...page, title: 'The Straits', subtitle: '', places: { ...page.places, credit: 'bottom' }, crop: { ...page.crop, at: [27, 37.9], width: 42 } } });
+      m.fit();
+      for (let i = 0; i < 100 && !m.near(); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!m.near()) throw new Error('The detailed map did not appear');""",
     "urdu-map": """
-      click('#tab-empires');
+      click('#crop-fit'); click('#tab-empires');
       for (const e of empires) {
         pick(m.state.doc.empires.findIndex((x) => x.name === e.name));
         set('#e-name', e.urdu); set('#e-dates', '');

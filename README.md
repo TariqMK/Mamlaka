@@ -24,6 +24,8 @@ Choose a theme, add a title, and crop the map to the shape that you need. The le
 
 ### From the whole world to one region
 
+![The same map cropped to the Aegean Sea, with detailed coasts and small islands](assets/screenshots/detailed-map.png)
+
 Zoom in, or crop to a small area, and Mamlaka changes to a more detailed map by itself. Small islands, bays and rivers appear. The export has the same detail. It works best for regions and countries. A single city still looks simple.
 
 ### Four ways to show the world
