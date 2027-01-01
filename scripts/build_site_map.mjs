@@ -4,6 +4,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import * as geo from 'd3-geo';
 import { geoStitch } from 'd3-geo-projection';
+import { detailPaths, unpack } from '../mamlaka/web/js/detail.js';
 import { newEmpire } from '../mamlaka/web/js/empires.js';
 import { AUTO_LABEL, drawLabels } from '../mamlaka/web/js/labels.js';
 import { furniture, labelPlaces, newPage } from '../mamlaka/web/js/page.js';
@@ -20,6 +21,7 @@ const read = (path) => readFile(new URL(`../mamlaka/web/${path}`, import.meta.ur
 const json = async (path) => JSON.parse(await read(path));
 await loadFonts(async (name) => { const b = await read(`fonts/${name}`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
 const base = await json('data/base-50m.json');
+const detailed = unpack(await json('data/base-10m.json'));
 const countries = new Map((await json('data/countries.json')).map((c) => [c.name, c.rings]));
 const world = makeView(d3);
 const live = (theme) => liveTheme(THEMES[theme]);
@@ -89,16 +91,20 @@ function share(parts) {
   parts.shapes = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${shapes.join('')}</defs></svg>`;
 }
 
-/** One part of the world, `width` units wide. One unit is about one pixel on the page. `more` is how far it continues to the left. */
-function stage(name, middle, span, width, height, more = 20) {
+/** One part of the world, `width` units wide. One unit is about one pixel on the page. `more` is how far it continues to the left. `close` uses the detailed map. */
+function stage(name, middle, span, width, height, more = 20, close = false) {
   const [cx, cy] = world.projection(middle), k = width / span, left = cx - span / 2, top = cy - (span * height) / width / 2;
   const view = { ...makeView(d3), paths: new WeakMap(), shapes: new WeakMap() }, [tx, ty] = view.projection.translate();
   view.projection.scale(view.projection.scale() * k).translate([(tx - left) * k, (ty - top) * k]).clipExtent([[-more, -20], [width + 20, height + 20]]);
   view.path = d3.geoPath(view.projection).digits(1);
   const theme = live('modern-dark'), ground = layers(view, { map: emptyMap(), empires: [], base, theme });
-  const d = (part, least = 1.4) => thin(part.match(/ d="([^"]*)"/)?.[1] ?? '', least), land = d(ground.defs, 1.1);
+  const d = (part, least = 1.4) => thin(part.match(/ d="([^"]*)"/)?.[1] ?? '', least);
+  // The app picks the detailed map in world units. Move it to the pixels of this picture.
+  const fine = close && detailPaths(world, detailed, { x: left - 20 / k, y: top - 20 / k, width: span + 40 / k, height: (height + 40) / k }, k);
+  const moved = (part) => thin(fine[part].replace(/(-?[\d.]+),(-?[\d.]+)/g, (all, x, y) => `${Math.round((x - left) * k * 10) / 10},${Math.round((y - top) * k * 10) / 10}`), 1);
+  const land = fine ? moved('land') : d(ground.defs, 1.1);
   const layer = (label) => ground.above.split('<g ').find((g) => g.includes(`id="${label}"`)) ?? '';
-  const line = (label, more) => `<path d="${d(layer(label))}" ${more}/>`;
+  const line = (label, more) => `<path d="${fine ? moved(label.replace('modern-', '')) : d(layer(label))}" ${more}/>`;
   return {
     view, width, height, place: (p) => { const [x, y] = world.projection(p); return [(x - left) * k, (y - top) * k].map((v) => Math.round(v * 10) / 10); },
     below: `<rect x="${-more}" width="${width + more}" height="${height}" fill="${theme.land}"/>`,
@@ -108,7 +114,7 @@ function stage(name, middle, span, width, height, more = 20) {
       + '',
     // Everything except the land. Its edge is the coast, so one shape is enough for both.
     sea: `<path d="M${-more - 10},-30L${width + 30},-30L${width + 30},${height + 30}L${-more - 10},${height + 30}Z${land}" fill="${theme.sea}" fill-rule="evenodd" stroke="${theme.coast}" stroke-width="0.8" stroke-linejoin="round"/>`,
-    lands: (map, list, id) => { const l = layers(view, { map, empires: list, base, theme }); return tidy(`<defs>${l.patterns}</defs>${l.empires}`, id); },
+    lands: (map, list, id) => { const l = layers(view, { map, empires: list, base, theme }); return tidy(`<defs>${l.patterns}</defs>${l.empires.replace(/ d="([^"]*)"/g, (all, shape) => ` d="${thin(shape, 1)}"`)}`, id); },
     labels(map, list, lettering) {
       const scene = { map, empires: list, base, theme: live(lettering), page: newPage(), show: {} };
       const frame = { x: left, y: top, width: span, height: (span * height) / width };
@@ -146,6 +152,12 @@ parts.themes = svg('theme-map', whole, 'One map with three invented empires, in 
   `${whole.below}<g>${whole.lands(before, named, 't')}</g><use href="#w-above"/>`
   + Object.keys(THEMES).map((t) => `<g class="labels" data-letters="${LETTERS[t]}">${whole.labels(before, named, t)}</g>`).join(''), '', -165)
   + ['modern-dark', 'parchment', 'atlas'].map((t) => card(t, { title: 'Three crowns', subtitle: 'An invented world, around 1550' }, `c-${t}`) + card(t, { legend: true }, `l-${t}`)).join('');
+
+// A small area, where the app changes to the detailed map.
+const aegean = stage('d', [28.2, 38.1], 43, 1280, 640, 20, true);
+const straits = empires.map((e) => (e.id === 'e2' ? { ...e, label: { ...AUTO_LABEL, text: 'The Straits', at: [30.4, 39.2], size: 1.15 } } : e));
+const south = add(emptyMap(), 2, ['Turkey', 'Greece', 'Bulgaria']);
+parts.detail = svg('detail-map', aegean, 'A close view of the Aegean Sea with many small islands, bays and rivers', `${aegean.below}<g>${aegean.lands(south, straits, 'd')}</g>${aegean.sea}${aegean.above}<g class="labels">${aegean.labels(south, straits, 'modern-dark')}</g>`);
 
 // Two empires share Iberia. The page moves their border, so only the outside shape is drawn here.
 const iberia = stage('i', [-3.6, 40.1], 46, 900, 640);
