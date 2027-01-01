@@ -221,6 +221,8 @@
       const $ = (q) => document.querySelector(q), start = state.doc, wait = () => new Promise((r) => setTimeout(r, 60));
       document.querySelector('#export').close(); $('#tab-empires').click();
       const key = (k, more = {}) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }));
+      // Places from the middle of the window, so that they are on the map at every window size.
+      const at = (x, y) => [stage.clientWidth / 2 + x - 380, stage.clientHeight / 2 + y - 265];
       const go = async (x, y) => { // Large steps first, then single pixels.
         const cross = () => $('#overlay .crosshair').getAttribute('d').match(/^M(-?[\d.]+) (-?[\d.]+)/).slice(1).map(Number).map((v, i) => v + (i ? 0 : 12));
         if (!$('#overlay .crosshair')) key('ArrowRight');
@@ -237,18 +239,18 @@
       const e = state.doc.empires.find((x) => x.visible && !x.locked); state.empire = e.id;
       // An Urdu keyboard sends other letters for the same keys.
       key('ح', { code: 'KeyP' }); assert(state.tool === 'pen', 'P does not work with an Urdu keyboard');
-      for (const p of [[300, 200], [460, 200], [460, 330], [300, 330]]) { await go(...p); key(' ', { altKey: true }); }
+      for (const p of [[300, 200], [460, 200], [460, 330], [300, 330]]) { await go(...at(...p)); key(' ', { altKey: true }); }
       key('Enter'); await wait();
       assert(claims().length === 1, `The keyboard drew no region. ${$('#status').textContent}`);
-      key('v'); await go(380, 300); key(' '); await wait();
+      key('v'); await go(...at(380, 300)); key(' '); await wait();
       assert(state.region, 'Space did not select the region');
       const steps = state.past.length, shape = JSON.stringify(P.toJSON(state.doc.map));
-      await go(300, 200); key(' '); await go(270, 180); key('Escape'); await wait();
+      await go(...at(300, 200)); key(' '); await go(...at(270, 180)); key('Escape'); await wait();
       assert(JSON.stringify(P.toJSON(state.doc.map)) === shape && state.past.length === steps, 'Esc did not cancel the move');
-      await go(300, 200); key(' '); await go(270, 180); key(' '); await wait();
+      await go(...at(300, 200)); key(' '); await go(...at(270, 180)); key(' '); await wait();
       assert(JSON.stringify(P.toJSON(state.doc.map)) !== shape && state.past.length === steps + 1, `The point did not move. ${$('#status').textContent}`);
       const corners = () => [...state.doc.map.borders.values()].reduce((n, b) => n + b.points.length, 0), had = corners();
-      await go(460, 265); key('Enter'); await wait(); assert(corners() === had + 1, 'Enter did not add a point');
+      await go(...at(460, 265)); key('Enter'); await wait(); assert(corners() === had + 1, 'Enter did not add a point');
       key('Delete'); await wait(); assert(corners() === had, 'Delete did not remove the point');
       const l = { ...m.places()[0] }; assert(l, 'There is no name');
       const on = [l.x * state.k + state.x, l.y * state.k + state.y];
@@ -263,7 +265,7 @@
       // Every control can have the focus and has a name.
       const silent = [...document.querySelectorAll('button, input, select, summary')].filter((c) => c.tabIndex >= 0 && !(c.getAttribute('aria-label') || c.textContent.trim() || c.labels?.length || c.title || c.ariaLabelledByElements?.length));
       assert(!silent.length, `No name: ${silent.map((c) => c.id || c.outerHTML.slice(0, 60)).join(', ')}`);
-      await go(420, 260); await wait();
+      await go(...at(420, 260)); await wait();
       window.afterKeyboard = () => { while (state.doc !== start && state.past.length) document.querySelector('#undo').click(); };
       return `${$('#status').textContent || 'no message'}`;
     },
@@ -288,7 +290,10 @@
       const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
       document.querySelectorAll('dialog[open]').forEach((d) => d.close()); await m.library.flush();
       const before = m.written();
-      setTimeout(() => { throw new Error('A test of the error window'); }); Promise.reject(new Error('A second error'));
+      // From a script of the page. Qt hides the words of an error that comes from code put in from outside.
+      const script = document.createElement('script');
+      script.textContent = "setTimeout(() => { throw new Error('A test of the error window'); }); Promise.reject(new Error('A second error'));";
+      document.head.append(script); script.remove();
       await wait(100);
       assert($('#failure').open && /is saved/.test($('#failure-text').textContent) && /A test of the error/.test($('#failure-details').textContent) && /A second error/.test($('#failure-details').textContent), 'The error was not explained');
       assert(m.written() === before, 'The error changed the project');

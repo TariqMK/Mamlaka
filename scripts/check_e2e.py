@@ -24,6 +24,7 @@ CHECK_JS = (Path(__file__).parent / "check_e2e.js").read_text(encoding="utf-8")
 
 SMALLEST = (900, 600)
 HIDDEN = set()  # Files that the server says are missing.
+UNSTEADY = {}  # Files that fail, and how many more times.
 BROKEN = b'{"schema_version":1,"title":"Broken","map":{"proj'
 # Type a title, as a person does, and leave it unfinished.
 CLOSE_JS = """document.querySelector('#new-empire').click(); document.querySelector('#title').focus();
@@ -64,6 +65,7 @@ def run(window, out):
         picture(window, out / "window-smallest.png")
         report["reopen"] = reopen(window)
         picture(window, out / "window-reopen.png")
+        report["unsteady file"] = unsteady_file(window)
         report["missing file"] = missing_file(window, out)
         # Change something and close the window at once. main() looks for the change in the file.
         window.evaluate_js(CLOSE_JS)
@@ -84,6 +86,16 @@ def reopen(window):
     wait(window, f"!!({saved})", 20)
     after = window.evaluate_js("window.mamlaka.written()")
     return {"ok": before == after and len(after) > 1000, "result": f"{len(after)} characters", "seconds": 0}
+
+
+def unsteady_file(window):
+    """Start while two files fail twice. The app must read them again and open as usual."""
+    UNSTEADY.update({"/data/base-50m.json": 2, "/fonts/NotoNaskh.ttf": 2})
+    window.evaluate_js("window.mamlaka = null; location.reload(); null")
+    time.sleep(0.5)
+    wait(window, "!!(window.mamlaka && window.mamlaka.library.status().file)", 20)
+    shown = window.evaluate_js("document.querySelector('#failure').open")
+    return {"ok": not any(UNSTEADY.values()) and not shown, "result": f"left: {UNSTEADY}, error shown: {shown}", "seconds": 0}
 
 
 def missing_file(window, out):
@@ -136,7 +148,15 @@ def main():
 
     def server_with_gaps():
         server = make()
-        server.before_request(lambda: abort(404) if request.path in HIDDEN else None)
+
+        @server.before_request
+        def gaps():
+            if request.path in HIDDEN:
+                abort(404)
+            if UNSTEADY.get(request.path):
+                UNSTEADY[request.path] -= 1
+                abort(503)
+
         return server
 
     app.create_server = server_with_gaps

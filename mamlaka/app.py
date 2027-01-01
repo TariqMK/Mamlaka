@@ -28,6 +28,7 @@ settings_log = logging.getLogger("mamlaka.settings")
 VERSION = f"v{__version__.replace('.dev0', '-dev')}"
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 WEB = ROOT / "mamlaka" / "web"
+SIZE, MIN_SIZE = (1280, 820), (900, 600)  # Of the window.
 # Windows can give these files a wrong type from its registry, and the page then refuses them.
 for ending, kind in {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".ttf": "font/ttf"}.items():
     mimetypes.add_type(kind, ending)
@@ -284,12 +285,50 @@ class Api:
             self._window.destroy()
 
 
+def screen_space():
+    """The part of the main screen that a window can use: left, top, width and height. None if not known."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        area = wintypes.RECT()
+        if not ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0):  # SPI_GETWORKAREA
+            return None
+        scale = ctypes.windll.user32.GetDpiForSystem() / 96
+        return tuple(int(v / scale) for v in (area.left, area.top, area.right - area.left, area.bottom - area.top))
+    if sys.platform == "darwin":
+        from AppKit import NSScreen
+
+        size = NSScreen.mainScreen().visibleFrame().size
+        return 0, 0, int(size.width), int(size.height) - 28  # The title bar is not part of the window size.
+    screen = webview.screens[0]
+    return 0, 0, screen.width, screen.height - 80  # Room for the title bar and the bar of the desktop.
+
+
+def fit_screen(window):
+    """Make the first window smaller if the screen is small. Runs just before the window is made."""
+    try:
+        space = screen_space()
+    except Exception:  # The normal size is always possible.
+        log.warning("The size of the screen is not known", exc_info=True)
+        return
+    if not space:
+        return
+    left, top, across, down = space
+    window.initial_width = width = max(MIN_SIZE[0], min(SIZE[0], across))
+    window.initial_height = height = max(MIN_SIZE[1], min(SIZE[1], down))
+    if sys.platform == "win32":  # Windows puts a new window anywhere, also partly off the screen.
+        window.initial_x = left + max(0, (across - width) // 2)
+        window.initial_y = top + max(0, (down - height) // 2)
+
+
 def create_window(folder=None, **options):
     api = Api(folder or data_folder())
     api._window = webview.create_window(
-        "Mamlaka", create_server(), js_api=api, width=1280, height=820, min_size=(900, 600),
+        "Mamlaka", create_server(), js_api=api, width=SIZE[0], height=SIZE[1], min_size=MIN_SIZE,
         background_color="#161616", **options
     )
+    api._window.events.initialized += lambda: fit_screen(api._window)
     api._window.events.closing += api._on_closing
     return api._window
 

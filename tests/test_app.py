@@ -10,10 +10,40 @@ from mamlaka import app
 def test_page_and_its_files_are_served():
     client = app.create_server().test_client()
     assert client.get("/api/about").json["version"].startswith("v")
-    for name in ("", "style.css", "js/app.js", "js/planar.js", "js/render.js", "js/library.js", "js/project.js", "js/text.js", "js/errors.js", "js/help.js", "licences.txt", "icon.png", "js/page.js", "vendor/d3-geo.min.js", "fonts/NotoNastaliq.ttf",
+    for name in ("", "style.css", "js/app.js", "js/planar.js", "js/render.js", "js/library.js", "js/project.js", "js/text.js", "js/errors.js", "js/help.js", "licences.txt", "icon.png", "js/page.js", "js/load.js", "vendor/d3-geo.min.js", "fonts/NotoNastaliq.ttf",
                  "data/base-50m.json", "data/base-10m.json", "data/countries.json"):
         assert client.get(f"/{name}").status_code == 200, name
     assert client.get("/../app.py").status_code == 404
+
+
+@pytest.mark.parametrize("space, size", [
+    ((0, 0, 2560, 1400), (1280, 820, 640, 290)),
+    ((0, 0, 1024, 728), (1024, 728, 0, 0)),
+    ((0, 40, 1440, 860), (1280, 820, 80, 60)),  # The taskbar is at the top.
+    ((0, 0, 800, 500), (900, 600, 0, 0)),  # Never below the smallest size that the page fits in.
+    (None, (1280, 820, None, None)),
+])
+@pytest.mark.parametrize("system", ["win32", "darwin"])
+def test_the_first_window_fits_the_screen(monkeypatch, space, size, system):
+    class Window:
+        initial_width, initial_height = app.SIZE
+        initial_x = initial_y = None
+
+    monkeypatch.setattr(app.sys, "platform", system)
+    monkeypatch.setattr(app, "screen_space", lambda: space)
+    app.fit_screen(Window)
+    assert (Window.initial_width, Window.initial_height) == size[:2]
+    # The other systems put the window in the middle themselves.
+    assert (Window.initial_x, Window.initial_y) == (size[2:] if system == "win32" else (None, None))
+
+
+def test_an_unknown_screen_keeps_the_normal_size(monkeypatch):
+    class Window:
+        initial_width, initial_height = app.SIZE
+
+    monkeypatch.setattr(app, "screen_space", lambda: 1 / 0)
+    app.fit_screen(Window)
+    assert (Window.initial_width, Window.initial_height) == app.SIZE
 
 
 def test_scripts_and_the_text_engine_have_the_right_type():

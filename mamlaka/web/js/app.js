@@ -7,6 +7,7 @@ import { contains, detailPaths, grown, isSmall, unpack } from './detail.js';
 import { AUTO_LABEL, drawLabels, inWindow, labelTransform, onLabel } from './labels.js';
 import { COLOURS, edgeColour, isTheme, liveTheme, resolveTheme, setVariables, THEMES } from './themes.js';
 import { loadFonts, missing, SCRIPTS } from './text.js';
+import { readPart } from './load.js';
 import { openShortcuts } from './help.js';
 import { startLibrary } from './library.js';
 import { blankProject, writeProject } from './project.js';
@@ -15,13 +16,8 @@ import { BORDER_STYLES, CONTROLS, duplicateEmpire, moveEmpire, newEmpire, PATTER
 const $ = (s) => document.querySelector(s), stage = $('#stage');
 const SNAP = 8;
 
-const load = async (name) => {
-  const answer = await fetch(name).catch(() => null);
-  if (!answer?.ok) throw new Error(`A part of Mamlaka is missing: ${name}.`);
-  return answer;
-};
-const data = async (name) => (await load(`data/${name}.json`)).json();
-const [base, countries] = await Promise.all([data('base-50m'), data('countries'), loadFonts(async (name) => (await load(`fonts/${name}`)).arrayBuffer())]);
+const data = (name) => readPart(`data/${name}.json`, 'json');
+const [base, countries] = await Promise.all([data('base-50m'), data('countries'), loadFonts((name) => readPart(`fonts/${name}`, 'arrayBuffer'))]);
 $('#help').textContent = 'Click on the map to draw your first border.';
 
 const state = {

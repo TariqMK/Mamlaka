@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 import urllib.error
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -114,8 +114,9 @@ def test_what_the_user_types_is_not_logged(started):
 ])
 def test_the_file_manager_gets_the_right_command(monkeypatch, name, expected):
     monkeypatch.setattr(system.sys, "platform", name)
-    command = system.show_command("/d/Mamlaka.log")
-    assert command == (expected if isinstance(expected, str) else [str(Path(p)) if p.startswith("/") else p for p in expected])
+    # A Path of this computer would turn the slashes round on Windows.
+    monkeypatch.setattr(system, "Path", PurePosixPath)
+    assert system.show_command("/d/Mamlaka.log") == expected
 
 
 def test_a_file_manager_that_fails_is_reported_with_the_path(started, monkeypatch):
