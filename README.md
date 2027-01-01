@@ -2,6 +2,8 @@
 
 Draw the borders of empires on a world map, then save the map as a picture. Works offline. No account, no tracking.
 
+See it work on the [Mamlaka website](https://tariqmk.github.io/Mamlaka/).
+
 **Contents:** [What it does](#what-it-does) · [Privacy](#privacy) · [Download](#download) · [How to use](#how-to-use) · [Report a problem](#report-a-problem) · [For developers](#for-developers)
 
 ![The Mamlaka window with three invented empires on a dark map](assets/screenshots/empires.png)
@@ -133,6 +135,19 @@ On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`. The data 
 4. Check the whole app in its window: `.venv/bin/python scripts/check_e2e.py <output folder>`
 
 `python -m mamlaka --self-test` starts the app in a hidden window, draws a picture and prints the version. The release workflow does this with each finished build.
+
+</details>
+
+<details>
+<summary><strong>Update the website</strong></summary>
+
+The website is in `docs`. GitHub Pages shows it from the `main` branch.
+
+1. Change the text in `docs/index.html`. Do not change the parts between the `map:` comments by hand.
+2. After a change to the themes, the base map or the lettering, run `npm ci`, then `node scripts/build_site_map.mjs`. It draws the maps on the page again with the map code of the app.
+3. If the colours of a theme changed, change them in `docs/style.css` too.
+4. If the icon or the social card changed, copy `assets/icon/mamlaka.svg` to `docs/icon.svg` and `assets/social-card.png` to `docs/social-card.png`. Make `docs/apple-touch-icon.png` again at 180 x 180 px.
+5. To see the page, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory docs` and open `http://127.0.0.1:8765`.
 
 </details>
 
