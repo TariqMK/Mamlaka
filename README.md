@@ -24,15 +24,15 @@ Choose a theme, add a title, and crop the map to the shape that you need. The le
 
 ### Borders that change over time
 
-![The date bar below the map, with four dates and a chart of the land that each empire has](assets/screenshots/dates.png)
+![The map in 1575, with the strip of four dates below it](assets/screenshots/dates.png)
 
-Add a date for each year that matters, and change the borders on it. The date bar shows all dates, and how much land each empire has on each one. Select a date to open its map.
+Add a date for each year that matters, and change the borders on it. Each date has a card below the map. The card has a small map, and shows which empires gained or lost the most land since the date before. Select a card to open its map.
 
 ### Play it, or save it as a video
 
 ![The land of three invented empires spreads and shrinks from 1480 to 1610](assets/gifs/play.gif)
 
-Select **Play**, and the land spreads from each date to the next. Names move with it. Save the same movement as an MP4 video for a lesson, a slide or a post.
+Select **Play**, and the land spreads from the first date to the last without a stop. Names move with it. Save the same movement as an MP4 video for a lesson, a slide or a post.
 
 ### From the whole world to one region
 
@@ -46,7 +46,7 @@ Choose the projection at the top of the **Map** tab: Equal Earth, Natural Earth,
 
 - **Equal Earth** shows the true size of each land. New maps start with it.
 - **Mercator** stops at 60° south, so it does not show Antarctica. Land that you draw there stays in the project, and the other projections show it.
-- **Globe** turns when you drag it with the **Select** tool. With another tool, hold Space and drag. Drag the empty space beside the globe to move the whole globe.
+- **Globe** turns when you drag it with the **Select** tool. With another tool, hold Space and drag. Let go during the drag, and the globe spins on for a moment. Drag the empty space beside the globe to move the whole globe.
 
 ### Urdu and Arabic
 
@@ -134,11 +134,12 @@ Mamlaka saves your project after each change. Select **Projects** to open anothe
 ### Show how borders change
 
 1. Draw the map for the first date.
-2. Select **Add date** below the map. Type the year of this map, and select **CE** or **BCE**. You can also type a label, such as "699 AH". The date bar and the video then show the label in place of the year.
+2. Select **Add date** below the map. Type the year of this map, and select **CE** or **BCE**. You can also type a label, such as "699 AH". The card and the video then show the label in place of the year.
 3. Select **Add date** again and type the next year. The new date starts as a copy of the land on the open date.
 4. Change the borders. The other dates stay as they are.
-5. To open a different date, select it on the date bar. To change or delete the open date, select it again.
-6. Select **Play** to see all changes from the open date. To stop, press Esc.
+5. To open a different date, select its card. To change or delete the open date, select its card again.
+6. To see all changes of a date, hold the pointer over its card. The card itself shows the two largest.
+7. Select **Play** to see all changes from the open date. To stop, press Esc.
 
 Each date has its own land and its own places for names. All dates share the list of empires, their names and colours, the theme, the title and the crop.
 
@@ -155,7 +156,10 @@ You need a project with two or more dates.
 4. To leave the year or label out of the video, turn off **Show the date on the map**.
 5. Select **Save video** and choose a place for the file. To stop, select **Cancel**. Mamlaka then removes the unfinished file.
 
-The video is an MP4 file without sound.
+The video is an MP4 file without sound. Only the first and the last date stand still.
+
+> [!NOTE]
+> A video of the **Globe** shows one side of it, and the globe does not turn. Changes on the far side do not show. Turn the globe to the correct side before you export, or use a different projection.
 
 ### Check for updates
 
