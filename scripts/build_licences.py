@@ -49,6 +49,24 @@ def python_licence():
     return f"Licence: Python Software Foundation License, https://docs.python.org/3/license.html\n\n{sys.copyright}"
 
 
+# The wheel of PyAV has these libraries inside, but not their licences.
+VIDEO = """FFmpeg 7.1: GNU Lesser General Public License, version 3 or later. https://ffmpeg.org
+x264 and x265: GNU General Public License, version 2 or later. https://www.videolan.org/developers/x264.html and https://www.x265.org
+GMP: GNU Lesser General Public License, version 3 or later. https://gmplib.org
+LAME and TwoLAME: GNU Lesser General Public License, version 2 or later. https://lame.sourceforge.io and https://www.twolame.org
+SRT: Mozilla Public License 2.0. https://github.com/Haivision/srt
+OpenCORE AMR: Apache License 2.0. https://sourceforge.net/projects/opencore-amr
+libaom, dav1d and OpenH264: BSD 2-Clause License. https://aomedia.org, https://www.videolan.org/projects/dav1d.html and https://www.openh264.org
+libvpx, libwebp, SVT-AV1, Opus, Ogg, Vorbis and Speex: BSD 3-Clause License. https://www.webmproject.org, https://gitlab.com/AOMediaCodec/SVT-AV1 and https://xiph.org
+
+The source code of these libraries, and the scripts that build them, are at
+https://github.com/PyAV-Org/pyav-ffmpeg/releases/tag/7.1.1-6
+
+Mamlaka uses them under the GNU General Public License, version 3:
+
+"""
+
+
 def main():
     parts = [(f"{n} (map drawing)", (NODE / n / "LICENSE").read_text(encoding="utf-8")) for n in ("d3-array", "d3-geo", "d3-geo-projection", "internmap")]
     parts.append(("HarfBuzz and harfbuzzjs (text shapes)", (WEB / "vendor/harfbuzz/LICENSE").read_text(encoding="utf-8")))
@@ -58,12 +76,13 @@ def main():
         parts.append((f"{file.stem[4:]} (font)", file.read_text(encoding="utf-8")))
     parts.append((f"Python {sys.version.split()[0]}", python_licence()))
     packages = {}
-    for name in ("flask", "pywebview", "send2trash", "truststore", "QtPy", "PyQt6", "PyQt6-WebEngine"):  # Qt is only in the Linux app.
+    for name in ("flask", "pywebview", "send2trash", "truststore", "av", "QtPy", "PyQt6", "PyQt6-WebEngine"):  # Qt is only in the Linux app.
         python_packages(name, packages)
-    missing = {"flask", "pywebview", "send2trash", "truststore"} - packages.keys()
+    missing = {"flask", "pywebview", "send2trash", "truststore", "av"} - packages.keys()
     if missing:
         sys.exit(f"Nothing was written. Not installed here: {', '.join(sorted(missing))}")
     parts += [(f"{p.metadata['Name']} {p.version} (Python)", licence_of(p)) for _, p in sorted(packages.items())]
+    parts.append(("FFmpeg and the other video libraries in PyAV", VIDEO + (ROOT / "LICENSE").read_text(encoding="utf-8")))
     line = "=" * 72
     text = "Mamlaka is free software under the GNU General Public License, version 3 or later.\nIt uses the work of the projects below. The map data is from Natural Earth (public domain).\n"
     text += "".join(f"\n{line}\n{name}\n{line}\n\n{body.strip()}\n" for name, body in parts)

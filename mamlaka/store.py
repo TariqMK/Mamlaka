@@ -36,22 +36,27 @@ def write_safely(path, data):
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
-        # mkstemp makes private files. Use the permissions that a normal new file gets.
-        mask = os.umask(0)
-        os.umask(mask)
-        os.chmod(temporary, 0o666 & ~mask)
-        for wait in (0.05, 0.2, None):
-            try:
-                os.replace(temporary, path)
-                break
-            except PermissionError:
-                # On Windows, a virus scanner can hold the file for a moment.
-                if wait is None or sys.platform != "win32":
-                    raise
-                time.sleep(wait)
+        put_in_place(temporary, path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def put_in_place(temporary, path):
+    """Give a complete temporary file its real name."""
+    # mkstemp makes private files. Use the permissions that a normal new file gets.
+    mask = os.umask(0)
+    os.umask(mask)
+    os.chmod(temporary, 0o666 & ~mask)
+    for wait in (0.05, 0.2, None):
+        try:
+            os.replace(temporary, path)
+            break
+        except PermissionError:
+            # On Windows, a virus scanner can hold the file for a moment.
+            if wait is None or sys.platform != "win32":
+                raise
+            time.sleep(wait)
 
 
 def file_stem(title):

@@ -141,6 +141,137 @@
       return list();
     },
 
+    async dates() {
+      const $ = (q) => document.querySelector(q), start = state.doc, steps = state.past.length, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const land = () => JSON.stringify(P.toJSON(state.doc.map)), years = () => [...document.querySelectorAll('[data-date]')].map((b) => b.textContent).join();
+      const fill = (year, label = '') => { $('#d-year').value = year; $('#d-label').value = label; $('#date-form').requestSubmit(); };
+      assert(!$('#dates-empty').hidden && $('#dates-scroll').hidden, 'A project without dates must only offer to add one');
+      $('#add-date').click(); assert(!$('#date-form').hidden && document.activeElement === $('#d-year'), 'The form did not open');
+      fill('x'); assert(/Type a year/.test($('#date-problem').textContent), 'A wrong year was accepted');
+      fill('1500'); $('#add-date').click(); assert($('#d-year').value === '1550', 'No year was suggested');
+      fill('1500'); assert(/already/.test($('#date-problem').textContent), 'The same year was accepted');
+      fill('1600', 'Later'); assert(years() === '1500,Later' && state.doc.at === 1, `The dates are ${years()}`);
+      const before = land(), e = claims().map((r) => Object.keys(r.claims)[0])[0];
+      m.setDoc({ ...state.doc, map: P.addLand(state.doc.map, P.prepareRing([[-70, -10], [-50, -10], [-50, 5], [-70, 5]]), { empire: e }) });
+      const after = land(); assert(after !== before && $(`#dates-chart [data-empire=${e}]`), 'The chart does not show the land');
+      // The buttons, the keys and the chart all open a date. This is not an undo step.
+      const made = state.past.length;
+      $('[data-date="0"]').click(); assert(land() === before && $('[data-date="0"]').getAttribute('aria-current') === 'true', 'The other date changed too');
+      $('[data-date="0"]').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      assert(land() === after && document.activeElement === $('[data-date="1"]'), 'The arrow key did not open the next date');
+      const box = $('#dates-chart').getBoundingClientRect();
+      $('#dates-chart').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: box.left + 50, clientY: box.top + 20 })); dispatchEvent(new PointerEvent('pointerup'));
+      assert(land() === before && state.past.length === made, 'The chart did not open the first date');
+      // Undo opens the date that changed. A colour belongs to every date, so undo stays here.
+      keyOn('z', { metaKey: true }); assert(state.doc.at === 1 && land() === before, 'Undo did not open the date that changed');
+      $('[data-date="0"]').click(); keyOn('z', { metaKey: true, shiftKey: true }); assert(state.doc.at === 1 && land() === after, 'Redo did not open the date that changed');
+      m.setDoc({ ...state.doc, empires: state.doc.empires.map((x) => ({ ...x, opacity: 0.5 })) });
+      $('[data-date="0"]').click(); keyOn('z', { metaKey: true }); assert(state.doc.at === 0 && land() === before, 'Undo of a colour changed the date');
+      const saved = JSON.parse(m.written()); assert(saved.schema_version === 2 && saved.dates.length === 2 && saved.dates[1].regions.length > saved.dates[0].regions.length, 'The dates are not in the file');
+      $('[data-date="0"]').click(); assert(!$('#date-form').hidden, 'The open date cannot be edited'); await wait(50);
+      $('#date-delete').click(); assert(years() === 'Later' && land() === after, 'The date was not deleted');
+      while (state.past.length > steps) keyOn('z', { metaKey: true });
+      assert(state.doc === start && $('#dates-scroll').hidden, 'Undo did not return to the start');
+      // How long a save takes with many dates.
+      let doc = state.doc; const D = m.dates; for (let i = 0; i < 20; i++) doc = D.addDate(doc, { year: 1400 + i * 10 });
+      const began = performance.now(), size = m.write({ ...state, doc }).length;
+      return { twenty_dates_ms: Math.round(performance.now() - began), twenty_dates_kb: Math.round(size / 1024), regions: claims().length };
+    },
+
+    async playback() {
+      const $ = (q) => document.querySelector(q), { player, dates: D } = m, before = state.past.length, wait = async (test, name) => {
+        for (const end = performance.now() + 10000; performance.now() < end;) { if (test()) return; await new Promise(requestAnimationFrame); }
+        throw new Error(`No ${name} after 10 seconds: ${JSON.stringify(player.state()).slice(0, 200)}`);
+      };
+      assert($('#play').hidden, 'Play must wait for a second date');
+      const start = state.doc, e = claims().map((r) => Object.keys(r.claims)[0])[0], more = (doc, ring, who = e) => ({ ...doc, map: P.addLand(doc.map, P.prepareRing(ring), { empire: who }) });
+      let doc = D.addDate(D.addDate(start, { year: 1500 }), { year: 1600 });
+      doc = D.addDate(D.settleDates(more(doc, [[-70, -20], [-45, -20], [-45, 8], [-70, 8]])), { year: 1700 });
+      doc = D.settleDates(more(doc, [[100, 20], [125, 20], [125, 45], [100, 45]]));
+      m.setDoc(D.openDate(doc, 0)); m.fit(); await new Promise((r) => setTimeout(r, 300)); // The date bar gets higher, and that changes the size of the map.
+      assert(!$('#play').hidden, 'Play is hidden');
+      const saved = m.written(), steps = state.past.length, mark = () => parseFloat($('#dates-mark').style.left), at = mark();
+      // A selected region makes the bar above the map higher. Play clears it, so the map changes size when play starts.
+      const toolBefore = state.tool; state.tool = 'select'; state.region = [...state.doc.map.regions.keys()][0]; m.refresh();
+      const bar = $('#options').style; bar.minHeight = '90px'; await new Promise((r) => setTimeout(r, 300)); new MutationObserver((_, o) => { o.disconnect(); bar.minHeight = ''; }).observe($('#status'), { childList: true });
+      // Pause in the middle of the first change. The map shows a picture that is not one of the dates.
+      $('#play').click(); await wait(() => player.state().t > 0.35, 'change'); $('#play').click();
+      const canvas = $('canvas.play'), pixels = () => canvas.toDataURL(), still = pixels(), t = player.state().t;
+      assert($('#play').textContent === 'Play' && $('#stage').classList.contains('playing') && mark() > at, 'Pause did not hold the play');
+      await new Promise((r) => setTimeout(r, 200)); assert(pixels() === still && player.state().t === t, 'The map moved during the pause');
+      assert($('#play-words [data-name]'), 'There are no names'); assert(getComputedStyle($('#words').parentNode).visibility === 'hidden', 'The names of the map are still there');
+      const ids = [...document.querySelectorAll('#stage [id]')].map((x) => x.id); assert(new Set(ids).size === ids.length, 'Two things on the map have the same id');
+      // Go on to the end. It stops on the last date, and the next play starts at the first.
+      $('#play').click(); await wait(() => !player.state().on, 'end');
+      assert(state.doc.at === 2 && !$('#stage').classList.contains('playing') && $('#play').textContent === 'Play', 'Play did not stop on the last date');
+      const { took } = player.state();
+      $('#play').click(); await wait(() => player.state().t > 0.1, 'second play'); assert(state.doc.at === 0, 'Play did not start again at the first date');
+      // A press on the map only stops. It must not draw.
+      const tool = state.tool; state.tool = 'country'; const r = $('#stage').getBoundingClientRect();
+      $('#stage').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+      assert(!player.state().on && state.past.length === steps, 'The press on the map did more than stop'); state.tool = tool;
+      // So do Esc, a click on a date and every change.
+      m.goToDate(0); $('#play').click(); await wait(() => player.state().t > 0.1, 'third play'); keyOn('Escape'); assert(!player.state().on, 'Esc did not stop the play');
+      m.goToDate(0); $('#play').click(); await wait(() => player.state().t > 0.1, 'fourth play'); $('[data-date="2"]').click(); assert(!player.state().on && state.doc.at === 2 && $('#date-form').hidden, 'A click on a date did not open it');
+      m.goToDate(0); $('#play').click(); await wait(() => player.state().t > 0.1, 'fifth play'); m.setDoc(state.doc); assert(!player.state().on, 'A change did not stop the play');
+      keyOn('z', { metaKey: true }); m.goToDate(0);
+      assert(m.written() === saved, 'Play changed the project');
+      while (state.past.length > before) keyOn('z', { metaKey: true });
+      assert(state.doc === start, 'Undo did not return to the start'); state.tool = toolBefore; m.refresh();
+      const times = took.frames.toSorted((a, b) => a - b), mean = times.reduce((a, b) => a + b, 0) / times.length;
+      return { ready_ms: took.ready, frames_per_second: Math.round(1000 / mean), slowest_ms: Math.round(times.at(-1)) };
+    },
+
+    async video() {
+      const $ = (q) => document.querySelector(q), D = m.dates, before = state.past.length, start = state.doc, title = state.title, message = () => $('#status').textContent;
+      const set = (q, value) => { $(q).value = value; $(q).dispatchEvent(new Event('change')); };
+      const wait = async (test, name) => { for (const end = performance.now() + 40000; performance.now() < end;) { if (test()) return; await new Promise((r) => setTimeout(r, 10)); } throw new Error(`No ${name}: ${message()}`); };
+      await m.openExport(); assert($('#export-kind').hidden && $('#export-video').hidden && !$('#export-picture').hidden, 'A video needs two dates'); $('#export').close();
+      const e = claims().map((r) => Object.keys(r.claims)[0])[0], more = (doc, ring) => ({ ...doc, map: P.addLand(doc.map, P.prepareRing(ring), { empire: e }) }); assert(e, 'This step needs the land of the steps before it');
+      let doc = D.addDate(D.addDate(start, { year: 1500 }), { year: 1600 });
+      doc = D.addDate(D.settleDates(more(doc, [[-70, -20], [-45, -20], [-45, 8], [-70, 8]])), { year: 1700, label: 'Treaty of Salt' });
+      m.setDoc(D.openDate(D.settleDates(more(doc, [[100, 20], [125, 20], [125, 45], [100, 45]])), 0));
+      // The first and last frame must be the same picture as a PNG of that date.
+      const far = [], docs = [0, 1, 2].map((i) => D.openDate(state.doc, i));
+      const film = await m.film.startFilm({ docs, view: state.view, base: m.base, detail: null, short: 1080, date: true });
+      for (const i of [0, 2]) {
+        film.draw(await film.prepare(i), 0);
+        const a = film.pixels(), file = m.page.svgFile(state.view, { ...docs[i], base: m.base, date: D.dateText(docs[i].dates[i]) }, film.width), c = new OffscreenCanvas(film.width, film.height).getContext('2d');
+        c.drawImage(await createImageBitmap(await m.page.pngFile(file)), 0, 0, film.width, film.height); const b = c.getImageData(0, 0, film.width, film.height).data;
+        let sum = 0; for (let p = 0; p < a.length; p++) sum += Math.abs(a[p] - b[p]);
+        far.push(round(sum / a.length * 10) / 10);
+      }
+      assert(Math.max(...far) < 1, `The frames and the PNG differ by ${far}`);
+      const ends = await film.prepare(0), now = await film.prepare(1); film.draw(ends, 1); const arrived = film.pixels(); film.draw(now, 0); const next = film.pixels();
+      let jump = 0; for (let p = 0; p < next.length; p++) if (Math.abs(next[p] - arrived[p]) > 24) jump++;
+      assert(jump / next.length < 0.001, `The video jumps when it gets to a date: ${jump} values`);
+      // The window: choose the video, see the date in the preview, and save.
+      state.title = 'Video check'; await m.openExport(); assert(!$('#export-kind').hidden, 'The video cannot be chosen');
+      $('[data-export=video]').click(); assert($('#export-picture').hidden && !$('#export-video').hidden, 'The video choices are hidden');
+      set('#video-speed', '1'); assert(/3 dates, 5 seconds/.test($('#video-length').textContent), $('#video-length').textContent);
+      assert(m.video.date() === '1500', 'The preview does not show the date');
+      const cut = () => { const box = $('#preview').getBoundingClientRect(), r = $('#preview-image').getBoundingClientRect(), d = $('#export'); return r.bottom > box.bottom + 1 || r.top < box.top - 1 || d.scrollHeight > d.clientHeight + 1; };
+      const shape = state.doc.page.crop; for (const ratio of [9 / 16, 16 / 9]) { m.setDoc({ ...state.doc, page: { ...state.doc.page, crop: { shape: 'custom', at: [20, 30], width: 200 * Math.min(1, ratio), ratio } } }); await m.openExport().catch(() => {}); await frame(); assert(!cut(), `The preview is cut off, shape ${ratio}`); }
+      m.setDoc({ ...state.doc, page: { ...state.doc.page, crop: shape } }); m.video.show();
+      const steps = state.past.length, saved = m.written(), t = performance.now();
+      $('#export-save-video').click(); await wait(() => /^Frame/.test($('#video-count').textContent), 'progress');
+      assert($('#video-progress').open && $('#film canvas') && $('#video-bar').max === 162, 'The progress is not shown');
+      await wait(() => !$('#video-progress').open, 'end'); await wait(() => message(), 'message');
+      assert(message() === 'Saved Video check.mp4.', message()); const ms = Math.round(performance.now() - t);
+      // Cancel, with the button and with Esc.
+      state.title = 'Cancelled';
+      for (const stop of [() => $('#video-cancel').click(), () => $('#video-progress').close()]) {
+        $('#status').textContent = ''; $('#export-save-video').click(); await wait(() => $('#video-bar').value > 30 && $('#video-progress').open && /^Frame/.test($('#video-count').textContent), 'progress'); stop();
+        await wait(() => /cancelled/.test(message()), 'answer to Cancel');
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      const { error } = await (await fetch('video/old?copies=1', { method: 'POST', body: new Uint8Array(4) })).json(); assert(/stopped/.test(error), 'An old frame was accepted');
+      assert(m.written().replace('Cancelled', 'Video check') === saved && state.past.length === steps, 'The video changed the project');
+      state.title = title; while (state.past.length > before) keyOn('z', { metaKey: true }); assert(state.doc === start, 'Undo did not return to the start');
+      await m.openExport(); assert(!$('#export-picture').hidden, 'With one date, only a picture is possible'); $('#export').close();
+      return { size: [film.width, film.height], frames: 162, ms, difference_of_255: far };
+    },
+
     async finished_map() {
       const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const set = (q, value, type = 'change') => { $(q).value = value; $(q).dispatchEvent(new Event(type, { bubbles: true })); };
@@ -514,9 +645,9 @@
     async pan_world() { shown(); m.fit(); await frame(); return frames(90, (i) => { state.x += i % 30 < 15 ? 6 : -6; m.place(); }); },
     /** One notch of a mouse wheel must glide, end at the right zoom, and stop when the map is pressed. */
     async wheel() {
-      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), r = stage.getBoundingClientRect(), [x, y] = at(30, 40);
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)); m.fit(); await wait(300);
+      const r = stage.getBoundingClientRect(), [x, y] = at(30, 40); // After the map is in its place.
       const turn = (deltaY) => stage.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX: x + r.left, clientY: y + r.top, bubbles: true, cancelable: true }));
-      m.fit(); await wait(300);
       const k0 = state.k, seen = new Set(), before = at(30, 40); turn(-120);
       for (let i = 0; i < 30; i++) { await frame(); seen.add(state.k); }
       await wait(300);

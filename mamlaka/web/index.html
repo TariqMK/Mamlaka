@@ -109,6 +109,21 @@
     </form>
   </aside>
 </main>
+<section id="dates" aria-label="Dates">
+  <p id="dates-empty">Add a date to show how the borders change over time.</p>
+  <button id="play" title="Play all dates from here" hidden>Play</button>
+  <div id="dates-scroll"><div id="dates-track"></div></div>
+  <button id="add-date">Add date</button>
+  <form id="date-form" aria-labelledby="date-form-title" hidden>
+    <h2 id="date-form-title"></h2>
+    <p id="date-about"></p>
+    <div class="field"><span>Year</span><input id="d-year" type="text" inputmode="numeric" autocomplete="off" maxlength="5" aria-label="Year" aria-describedby="date-problem">
+      <div class="segments" role="group" aria-label="Era"><button type="button" data-era="1">CE</button><button type="button" data-era="-1">BCE</button></div></div>
+    <label class="field"><span>Label</span><input id="d-label" type="text" dir="auto" autocomplete="off" maxlength="60" placeholder="Optional, such as 699 AH"></label>
+    <p id="date-problem" role="alert"></p>
+    <div class="actions"><button type="button" id="date-cancel">Cancel</button><button type="button" id="date-delete">Delete date</button><button id="date-done">Done</button></div>
+  </form>
+</section>
 <dialog id="library" aria-labelledby="library-title">
   <div class="title"><h2 id="library-title">Projects</h2><button data-close>Close</button></div>
   <ul id="project-list"></ul>
@@ -117,10 +132,27 @@
 </dialog>
 <dialog id="export" aria-labelledby="export-title">
   <div class="title"><h2 id="export-title">Export</h2><button data-close>Close</button></div>
+  <div id="export-kind" class="segments" role="group" aria-label="What to export"><button data-export="picture">Picture of this date</button><button data-export="video">Video of all dates</button></div>
   <div id="preview"><img id="preview-image" alt="Preview of the exported map"></div>
-  <label class="field"><span>PNG size</span><select id="png-width"></select></label>
-  <label class="check"><input id="transparent" type="checkbox"> Transparent background</label>
-  <div class="actions"><button id="export-svg">Save SVG</button><button id="export-png">Save PNG</button></div>
+  <div id="export-picture">
+    <label class="field"><span>PNG size</span><select id="png-width"></select></label>
+    <label class="check"><input id="transparent" type="checkbox"> Transparent background</label>
+    <div class="actions"><button id="export-svg">Save SVG</button><button id="export-png">Save PNG</button></div>
+  </div>
+  <div id="export-video">
+    <label class="field"><span>Size</span><select id="video-size"></select></label>
+    <label class="field"><span>Speed</span><select id="video-speed"></select></label>
+    <label class="check"><input id="video-date" type="checkbox" checked> Show the date on the map</label>
+    <p id="video-length"></p>
+    <div class="actions"><button id="export-save-video">Save video</button></div>
+  </div>
+</dialog>
+<dialog id="video-progress" aria-labelledby="video-title">
+  <h2 id="video-title">Saving the video</h2>
+  <div id="film"></div>
+  <progress id="video-bar" aria-labelledby="video-title"></progress>
+  <p id="video-count"></p>
+  <div class="actions"><button id="video-cancel">Cancel</button></div>
 </dialog>
 <dialog id="folder-problem" aria-labelledby="folder-title">
   <h2 id="folder-title">Mamlaka cannot save here</h2>

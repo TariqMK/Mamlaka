@@ -106,7 +106,8 @@ dialog .field > span { width: 72px; }
 .tabs button[aria-selected=true] { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
 #panel-empires { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: 8px; }
 #new-empire { margin: 0 16px 12px; flex: none; }
-#settings { flex: 0 1 auto; min-height: 200px; }
+#settings { flex: 0 1 auto; min-height: 120px; }
+#delete { flex: 1 0 auto; white-space: nowrap; }
 #settings .segments button { flex: 1; justify-content: center; }
 .fields { display: flex; flex-direction: column; gap: 8px; }
 #panel-map { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 8px; }
@@ -131,10 +132,19 @@ dialog .field > span { width: 72px; }
 #overlay rect.corner { fill: var(--accent); }
 #label-help { margin: 0; color: var(--quiet); }
 #overlay .label-box { fill: none; stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
-#export { width: 620px; }
-#preview { display: grid; place-items: center; height: 340px; border-radius: 6px; background: #101010; overflow: hidden; }
-#preview img { max-width: 100%; max-height: 340px; display: block; }
+#export, #video-progress { width: 620px; max-height: 94vh; }
+#export > *, #video-progress > * { flex: none; }
+#export-picture, #export-video { display: flex; flex-direction: column; gap: 12px; }
+#export-kind { align-self: flex-start; }
+/* These give way in a small window, and the whole picture stays in view. */
+#export > #preview, #video-progress > #film { flex: 0 1 340px; min-height: 80px; }
+#preview, #film { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; border-radius: 6px; background: #101010; overflow: hidden; }
+#preview img, #film canvas { max-width: 100%; max-height: 100%; display: block; }
 #preview.clear img { background: repeating-conic-gradient(#777 0 25%, #999 0 50%) 0 0 / 16px 16px; }
+#video-bar { width: 100%; height: 6px; border: 0; border-radius: 3px; appearance: none; -webkit-appearance: none; background: #333; overflow: hidden; }
+#video-bar::-webkit-progress-bar { background: #333; }
+#video-bar::-webkit-progress-value { background: var(--accent); }
+#video-count { font-variant-numeric: tabular-nums; }
 /* Help, errors and the crosshair. */
 #stage:focus-visible { outline-offset: -2px; }
 #overlay .crosshair { stroke: #fff; stroke-dasharray: none; stroke-width: 1.5; }
@@ -156,4 +166,35 @@ dialog pre { margin: 4px 0 0; padding: 12px; max-height: 200px; overflow: auto; 
 #shortcut-list dt { color: var(--quiet); }
 #shortcut-list dd { margin: 0; display: flex; gap: 4px; }
 kbd { min-width: 22px; padding: 1px 6px; border: 1px solid #444; border-radius: 4px; background: #262626; color: var(--text); font: 12px/18px system-ui, sans-serif; text-align: center; }
+/* During play, pictures and moving names are in front of the empires and names of the open date. */
+#stage .play { position: absolute; left: 0; top: 0; width: 100%; height: 100%; visibility: hidden; pointer-events: none; }
+#stage.playing { cursor: default; }
+#stage.playing .play { visibility: visible; }
+#stage.playing .covered { visibility: hidden; }
+
+/* The date bar: how much land each empire has on each date. */
+#dates { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line); }
+#play { flex: none; width: 64px; }
+#dates-empty { flex: 1; margin: 0; color: var(--quiet); }
+#dates-scroll { flex: 1; min-width: 0; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+#dates-track { position: relative; height: 84px; }
+#dates-chart { position: absolute; left: 0; top: 4px; width: 100%; height: 48px; display: block; }
+#dates-chart .tick { stroke: var(--bg); }
+#dates-chart .base { stroke: #55524C; }
+#dates-track button { position: absolute; bottom: 0; transform: translateX(-50%); min-height: 24px; height: 24px; padding: 0 8px; border: 0; background: none; color: var(--quiet); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+#dates-track button:hover { background: #262626; color: var(--text); }
+#dates-track button[aria-current=true] { background: #2A2A2A; color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+#dates-track button:focus-visible { outline-offset: -2px; }
+#dates-track .gap { position: absolute; bottom: 4px; transform: translateX(-50%); color: #858178; font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+#dates-mark { position: absolute; top: 0; width: 20px; height: 56px; margin-left: -10px; pointer-events: none; }
+#dates-mark::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+#dates-mark::after { content: ""; position: absolute; left: 5px; top: 0; width: 10px; height: 10px; border-radius: 5px; background: var(--accent); }
+#date-form { position: absolute; z-index: 3; bottom: calc(100% + 8px); width: 288px; padding: 16px; display: flex; flex-direction: column; gap: 12px; border: 1px solid #3A3A3A; border-radius: 12px; background: #1B1B1B; }
+#date-form h2 { font-size: 15px; color: var(--text); }
+#date-form p { margin: 0; color: var(--quiet); }
+#date-form p:empty { display: none; }
+#date-form .field > span { width: 48px; }
+#date-form #d-year { flex: 1; width: 0; font-variant-numeric: tabular-nums; }
+#date-form #date-problem { color: #F08A75; }
+#date-done { background: var(--accent); border-color: var(--accent); color: #161616; }
 @media (prefers-reduced-motion: no-preference) { button { transition: background-color 120ms, border-color 120ms; } }

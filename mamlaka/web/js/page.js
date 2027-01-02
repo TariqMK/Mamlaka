@@ -107,38 +107,58 @@ function legendBlock(scene, pageHeight) {
   return { width, height, draw: (left, top, align) => `<g transform="translate(${n(left - { left: 0, middle: width / 2, right: width }[align])} ${n(top)})"><rect width="${n(width)}" height="${n(height)}" rx="3" fill="${theme.background}" fill-opacity="0.9" stroke="${theme.coast}" stroke-opacity="0.6"/>${body}</g>` };
 }
 
-/** Title, legend and credit for a frame, as SVG in world units. Blocks in one corner are stacked. */
-export function furniture(scene, frame) {
+const DATE_PLACES = ['top-right', 'top-left', 'bottom-right', 'bottom-left'];
+/**
+ * Title, legend and credit for a frame, as SVG in world units. Blocks in one corner are stacked. `date` is the year or its
+ * name, which only a video shows. It goes in a free corner. `boxes` has the place of every block, so that names can avoid them.
+ */
+export function pageParts(scene, frame, date = '') {
   const { page, theme } = scene, unit = pageUnit(frame), width = frame.width / unit, height = frame.height / unit, room = width - 2 * MARGIN;
   const blocks = [
     ['title', 'Title', textBlock([{ words: page.title, size: 46, colour: theme.accent }, { words: page.subtitle, size: 22, colour: theme.text, space: 6 }], theme.font, room * 0.7, theme.sea)],
     ['legend', 'Legend', page.legend ? legendBlock(scene, height) : null],
     ['credit', 'Credit', textBlock([{ words: page.credit, size: 13, colour: theme.text }], theme.font, room * 0.5, theme.background)],
   ].filter(([, , b]) => b);
-  const corners = {};
+  const corners = {}, boxes = [];
   for (const b of blocks) (corners[page.places[b[0]]] ??= []).push(b);
   const body = Object.entries(corners).flatMap(([corner, list]) => {
     const align = corner.endsWith('left') ? 'left' : corner.endsWith('right') ? 'right' : 'middle';
     const x = { left: MARGIN, middle: width / 2, right: width - MARGIN }[align], total = list.reduce((s, [, , b]) => s + b.height + GAP, -GAP);
     let y = corner.startsWith('top') ? MARGIN : height - MARGIN - total;
-    return list.map(([id, label, b]) => { const out = group(`map-${id}`, label, b.draw(x, y, align)); y += b.height + GAP; return out; });
+    return list.map(([id, label, b]) => { const out = put(id, label, b, x, y, align); y += b.height + GAP; return out; });
   }).join('');
-  return `<g id="map-page" transform="translate(${frame.x} ${frame.y}) scale(${unit})">${body}</g>`;
+  const inWorld = (id, svg) => `<g id="${id}" transform="translate(${frame.x} ${frame.y}) scale(${unit})">${svg}</g>`;
+  return { page: inWorld('map-page', body), date: date ? inWorld('map-date-page', drawDate()) : '', boxes };
+
+  function put(id, label, b, x, y, align) {
+    const left = x - { left: 0, middle: b.width / 2, right: b.width }[align];
+    boxes.push({ x: frame.x + left * unit, y: frame.y + y * unit, width: b.width * unit, height: b.height * unit });
+    return group(`map-${id}`, label, b.draw(x, y, align));
+  }
+  function drawDate() {
+    // The corner depends only on the choices for the page, so the date stays in one place for the whole video.
+    const place = DATE_PLACES.find((c) => !corners[c] && !(page.legend && page.places.legend === c)), [edge, side] = place.split('-');
+    // Keep clear of the other blocks on the same edge. A long name gets more lines.
+    const taken = blocks.filter(([id]) => page.places[id].startsWith(edge)).map(([id, , b]) => (page.places[id] === edge ? (room + b.width) / 2 : b.width) + 2 * GAP);
+    const b = textBlock([{ words: date, size: 54, colour: theme.accent }], theme.font, Math.max(room * 0.15, room - Math.max(0, ...taken)), theme.sea);
+    return put('date', 'Date', b, side === 'left' ? MARGIN : width - MARGIN, edge === 'top' ? MARGIN : height - MARGIN - b.height, side);
+  }
+}
+export const furniture = (scene, frame) => pageParts(scene, frame).page;
+
+export function labelPlaces(view, scene, frame, { boxes } = pageParts(scene, frame)) {
+  return placeLabels(view, scene, { drawn: shapes(view, scene.map), land: basePaths(view, scene.base).land, unit: pageUnit(frame), frame, covered: boxes });
 }
 
-export function labelPlaces(view, scene, frame) {
-  return placeLabels(view, scene, { drawn: shapes(view, scene.map), land: basePaths(view, scene.base).land, unit: pageUnit(frame), frame });
-}
-
-/** A complete SVG file, `width` pixels wide. Every size follows the page, so all widths look the same. `detail` is the detailed map. */
-export function svgFile(view, { map, empires, base, detail, page, transparent }, width) {
+/** A complete SVG file, `width` pixels wide. Every size follows the page, so all widths look the same. `detail` is the detailed map. `date` shows the date, as in a video. */
+export function svgFile(view, { map, empires, base, detail, page, transparent, date }, width) {
   const theme = resolveTheme(page), scene = { map, empires, base, page, theme, show: page.show }, frame = cropFrame(view, page.crop);
   const height = Math.round((width * frame.height) / frame.width), unit = pageUnit(frame), fine = detail && isSmall(frame) && detailPaths(view, detail, grown(frame, 0.05), Math.max(width, 4000) / frame.width);
-  const l = layers(view, { ...scene, detail: fine, k: 1 / unit });
+  const l = layers(view, { ...scene, detail: fine, k: 1 / unit }), parts = pageParts(scene, frame, date);
   // The clip is on its own group. Some viewers, such as macOS Preview, ignore the transform otherwise.
   const at = `transform="scale(${Number((width / frame.width).toPrecision(8))}) translate(${n(-frame.x * 100) / 100} ${n(-frame.y * 100) / 100})"`;
   const background = transparent ? '' : `<rect id="background" width="${width}" height="${height}" fill="${theme.background}"/>`;
-  return { width, height, svg: `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs>${l.defs}${l.patterns}</defs>${background}<g id="map" ${at}><g id="map-layers" clip-path="url(#world-clip)">${l.below}${l.empires}${l.sea}${l.untrimmed}${l.above}</g></g><g id="map-text" ${at}>${group('labels', 'Labels', drawLabels(labelPlaces(view, scene, frame), theme))}${furniture(scene, frame)}</g></svg>` };
+  return { width, height, svg: `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs>${l.defs}${l.patterns}</defs>${background}<g id="map" ${at}><g id="map-layers" clip-path="url(#world-clip)">${l.below}${l.empires}${l.sea}${l.untrimmed}${l.above}</g></g><g id="map-text" ${at}>${group('labels', 'Labels', drawLabels(labelPlaces(view, scene, frame, parts), theme))}${parts.page}${parts.date}</g></svg>` };
 }
 
 /** Draw an SVG file into a PNG. Larger images are refused, because a web view then returns a blank. */

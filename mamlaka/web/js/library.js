@@ -3,6 +3,7 @@ import { blankProject, ProjectError, readProject, UNTITLED, writeProject } from 
 
 const $ = (s) => document.querySelector(s);
 const WAIT = 300; // Milliseconds after a change, so that quick changes become one save.
+const LARGE = 3e6; // Characters. Checking a larger project can take seconds, so show a message first.
 
 /** Call Python. A problem there arrives here as an Error with a message in words. */
 async function call(name, ...values) {
@@ -73,7 +74,10 @@ export function startLibrary({ read, show, rename, useSettings, icon, element, s
   /** Open a project. A file that cannot be read stays as it is, with a copy beside it. */
   async function openFile(name) {
     const from = await call('read_project', name);
+    const large = from.text.length > LARGE;
+    if (large) { note('Opening…'); say('Opening…', true); await new Promise((done) => setTimeout(done, 50)); }
     try { use(readProject(from.text), from); } catch (error) {
+      if (large) say('');
       if (!(error instanceof ProjectError)) throw error;
       if (!error.damaged) throw error;
       const copy = await call('keep_broken', name);

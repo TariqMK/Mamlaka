@@ -61,12 +61,13 @@ function landMask(shapes, isLand) {
   return { x0, y0, cell, cols, rows, sum, middle: n ? [mx / n + 0.5, my / n + 0.5] : [cols / 2, rows / 2] };
 }
 
-/** The place nearest the middle where a box of this size is almost all land, or null. */
-function place({ cols, sum }, w, h, { c0, r0, c1, r1, middle }) {
+/** The place nearest the middle where a box of this size is almost all land, or null. `avoid` has boxes of cells that it must not touch. */
+function place({ cols, sum }, w, h, { c0, r0, c1, r1, middle, avoid = [] }) {
   const bw = Math.max(1, Math.round(w)), bh = Math.max(1, Math.round(h)), need = 0.93 * bw * bh, at = cols + 1;
   let best = null, near = Infinity;
   for (let r = r0; r + bh <= r1; r++) for (let c = c0; c + bw <= c1; c++) {
     if (sum[(r + bh) * at + c + bw] - sum[r * at + c + bw] - sum[(r + bh) * at + c] + sum[r * at + c] < need) continue;
+    if (avoid.some((b) => c < b.c1 && c + bw > b.c0 && r < b.r1 && r + bh > b.r0)) continue;
     const d = (c + bw / 2 - middle[0]) ** 2 + (r + bh / 2 - middle[1]) ** 2;
     if (d < near) { near = d; best = [c + bw / 2, r + bh / 2]; }
   }
@@ -82,9 +83,20 @@ function inFrame({ x0, y0, cell, cols, rows, sum, middle }, f) {
   return { c0, r0, c1, r1, middle: [Math.max(c0, Math.min(c1, middle[0])), Math.max(r0, Math.min(r1, middle[1]))] };
 }
 
-/** The largest text, up to `largest`, that fits on the land. `box` is its size for a text size of 1. */
-function bestPlace(mask, box, smallest, largest, frame) {
-  const limit = inFrame(mask, frame);
+/**
+ * The largest text, up to `largest`, that fits on the land. `box` is its size for a text size of 1. `covered` has the
+ * boxes of the title, legend and credit. Only a name that would touch one goes to another place, if there is a good one.
+ */
+function bestPlace(mask, box, smallest, largest, frame, covered) {
+  const limit = inFrame(mask, frame), best = fit(mask, box, smallest, largest, limit);
+  const w = box.width * best.size, h = box.height * best.size;
+  if (!covered.some((b) => best.x - w / 2 < b.x + b.width && best.x + w / 2 > b.x && best.y - h / 2 < b.y + b.height && best.y + h / 2 > b.y)) return best;
+  const cells = (v, from) => (v - from) / mask.cell;
+  const avoid = covered.map((b) => ({ c0: cells(b.x, mask.x0), c1: cells(b.x + b.width, mask.x0), r0: cells(b.y, mask.y0), r1: cells(b.y + b.height, mask.y0) }));
+  const clear = fit(mask, box, 0, largest, { ...limit, avoid });
+  return clear.size >= smallest ? clear : best;
+}
+function fit(mask, box, smallest, largest, limit) {
   const w = (box.width * 1.12) / mask.cell, h = (box.height * 1.5) / mask.cell;
   let low = 0, high = largest, at = place(mask, w * largest, h * largest, limit);
   if (at) low = largest;
@@ -104,8 +116,9 @@ function bestPlace(mask, box, smallest, largest, frame) {
 /**
  * Every name that is shown: { id, name, x, y, size, rotate, curve, spacing, width, height }.
  * `drawn` has the region shapes, `land` is the land path, `frame` is the crop, and `unit` is one page pixel in world units.
+ * `covered` has the boxes of the title, legend and credit, which are in front of the names.
  */
-export function placeLabels(view, { map, empires, theme }, { drawn, land, unit, frame }) {
+export function placeLabels(view, { map, empires, theme }, { drawn, land, unit, frame, covered = [] }) {
   const visible = new Set(empires.filter((e) => e.visible).map((e) => e.id)), own = new Map(), shared = new Map();
   for (const [id, { claims }] of map.regions) {
     const by = Object.keys(claims).filter((e) => visible.has(e));
@@ -124,7 +137,7 @@ export function placeLabels(view, { map, empires, theme }, { drawn, land, unit, 
     const mask = last && last.trim === e.trim && last.paths.length === paths.length && paths.every((p, i) => p === last.paths[i])
       ? last.mask : landMask(paths, e.trim ? landGrid(view, land) : null);
     view.masks.set(e.id, { mask, paths, trim: e.trim });
-    const auto = bestPlace(mask, { ...box, height: box.height + Math.abs(bend) }, SMALLEST * unit, LARGEST * unit, frame), size = label.size ?? auto.size;
+    const auto = bestPlace(mask, { ...box, height: box.height + Math.abs(bend) }, SMALLEST * unit, LARGEST * unit, frame, covered), size = label.size ?? auto.size;
     const [x, y] = label.at ? view.projection(label.at) : [auto.x, auto.y - (bend * size) / 2];
     if (label.at && (y < 0 || y > view.height || !view.faces(label.at))) return [];
     return [{ id: e.id, free: !label.at, label: e.name, name, x, y, size, rotate: label.rotate, curve: label.curve, spacing, width: box.width * size, height: box.height * size }];
@@ -158,8 +171,10 @@ export function onLabel(l, [x, y], reach = 0) {
 }
 
 export const labelTransform = ({ x, y, rotate, size }) => `translate(${x.toFixed(3)} ${y.toFixed(3)}) rotate(${rotate}) scale(${Number((size / 1000).toPrecision(5))})`;
+/** How strong the soft edge of a name is. */
+export const EDGE = 0.55;
 /** Text with a soft edge in the land colour, so that it can be read on any fill. */
-export const inked = (d, colour, halo, width = 150) => `<path d="${d}" fill="none" stroke="${halo}" stroke-opacity="0.55" stroke-width="${width}" stroke-linejoin="round"/><path d="${d}" fill="${colour}"/>`;
+export const inked = (d, colour, halo, width = 150) => `<path d="${d}" fill="none" stroke="${halo}" stroke-opacity="${EDGE}" stroke-width="${width}" stroke-linejoin="round"/><path d="${d}" fill="${colour}"/>`;
 
 export function drawLabels(places, theme) {
   return places.map((l) => `<g id="label-${l.id}" inkscape:label="${text(l.label)}" transform="${labelTransform(l)}">${inked(textPath(l.name, theme.font, { spacing: l.spacing, curve: l.curve, align: 'middle' }), theme.text, theme.land)}</g>`).join('');

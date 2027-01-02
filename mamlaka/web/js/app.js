@@ -1,6 +1,6 @@
 // The interface: tools, pan and zoom, the empire list and its settings, undo, and export.
 import { addLand, borderPoints, cutLand, deletePoint, dragTest, empiresAtPoint, GRID, insertPoint, joinNeighbours, MapError, matchingNeighbours, movePoint,
-  movePointUnchecked, outlines, prepareRing, regionAt, removeClaim, removeEmpire, setControl, splitLand, toGrid } from './planar.js';
+  movePointUnchecked, outlines, prepareRing, regionAt, removeClaim, setControl, splitLand, toGrid } from './planar.js';
 import { borderPath, layers, linePath, makeView, patternTransform, PROJECTIONS, regionPath, shapes, swatch, WORLD } from './render.js';
 import { CORNERS, CROPS, WORDS, cropFrame, furniture, labelPlaces, pageUnit, pngFile, ratioOf, svgFile } from './page.js';
 import { contains, detailPaths, grown, isSmall, unpack } from './detail.js';
@@ -12,6 +12,10 @@ import { readPart } from './load.js';
 import { openShortcuts } from './help.js';
 import { startLibrary } from './library.js';
 import { blankProject, writeProject } from './project.js';
+import { dateText, datesWithLand, deleteEmpire, openDate, sameDates, settleDates } from './dates.js';
+import { startDateBar } from './datebar.js';
+import { startPlayer } from './player.js';
+import { startVideo } from './video.js';
 import { BORDER_STYLES, CONTROLS, duplicateEmpire, moveEmpire, newEmpire, PATTERNS } from './empires.js';
 
 const $ = (s) => document.querySelector(s), stage = $('#stage');
@@ -35,8 +39,8 @@ const PARTS = ['below', 'middle', 'over', 'whole', 'above', 'words'];
 stage.insertAdjacentHTML('beforeend', `<svg width="0" height="0"><defs id="defs"></defs><defs id="patterns"></defs></svg>
   <div id="world">${PARTS.map((id) => `<svg class="part"><g id="${id}"></g></svg>`).join('')}</div><svg id="overlay"></svg>`);
 const world = $('#world'), overlay = $('#overlay'), groups = PARTS.map((id) => $(`#${id}`)), parts = groups.map((g) => g.parentNode);
-const scene = () => {
-  const { map, empires, page } = state.doc;
+const scene = (doc = state.doc) => {
+  const { map, empires, page } = doc;
   return { map, empires, page, base, detail: near?.paths, show: page.show, theme: liveTheme(resolveTheme(page)), k: state.k, live: true };
 };
 const frame = () => cropFrame(state.view, state.doc.page.crop);
@@ -78,10 +82,11 @@ function draw() {
   shown = { ground, colours, map, empires };
   drawWords(); drawOverlay();
 }
+const placesOf = (s, f) => labelPlaces(state.view, s, f).map((l) => inWindow(l, state.k / fitZoom(f), pageUnit(f)));
 function drawWords() {
   const s = scene(), f = frame();
   turning = null;
-  places = labelPlaces(state.view, s, f).map((l) => inWindow(l, state.k / fitZoom(f), pageUnit(f)));
+  places = placesOf(s, f);
   $('#words').innerHTML = `<g id="labels">${drawLabels(places, s.theme)}</g>${furniture(s, f)}`;
 }
 /** Change the size of the names after a zoom. */
@@ -213,18 +218,32 @@ function drawOverlay() {
 let beforePreview = null;
 /** Show a change while a slider or colour moves. The next setDoc makes it one undo step. */
 function preview(doc) { beforePreview ??= state.doc; state.doc = doc; onFrame(() => { draw(); drawKeys(); }); }
+/** Each undo step keeps the project before and after it. Opening another date is not a step. */
 function setDoc(doc) {
-  state.past.push(beforePreview ?? state.doc); beforePreview = null; state.future = [];
+  const before = beforePreview ?? state.doc, after = settleDates(doc);
+  state.past.push({ before, after }); beforePreview = null; state.future = [];
   if (state.past.length > 500) state.past.shift();
-  state.doc = doc; refresh(); library.changed();
+  state.doc = after; refresh(); library.changed();
 }
 const dropPreview = () => { if (beforePreview) { state.doc = beforePreview; beforePreview = null; } };
-function travel(from, to) {
+function travel(from, to, side) {
   dropPreview();
   if (!from.length) return;
-  to.push(state.doc); state.doc = from.pop(); refresh(); say(''); library.changed();
+  const change = from.pop(), { at } = state.doc, doc = change[side];
+  to.push(change);
+  // Show the date that changed. A change of something that all dates share, such as a colour, stays on the open date.
+  const shared = sameDates(change.before, change.after);
+  state.doc = shared ? openDate(doc, at) : doc; refresh(); library.changed();
+  say(!shared && state.doc.at !== at && state.doc.dates.length ? `Now at ${dateText(state.doc.dates[state.doc.at])}.` : '');
 }
-const undo = () => travel(state.past, state.future), redo = () => travel(state.future, state.past);
+/** Open another date. A drawing that is not finished belongs to the old date, so it is cancelled. */
+function goToDate(at) {
+  if (at === state.doc.at) return;
+  dropPreview(); action = null; sketch = []; hover = null; chosen = null; state.region = null;
+  stage.classList.remove('panning'); overlay.classList.remove('bad');
+  state.doc = openDate(state.doc, at); refresh(); say('');
+}
+const undo = () => travel(state.past, state.future, 'before'), redo = () => travel(state.future, state.past, 'after');
 
 let statusTimer;
 function say(message, keep) {
@@ -672,6 +691,7 @@ addEventListener('error', () => { action = null; }); // js/errors.js explains it
 
 const mark = (selector, key, value) => document.querySelectorAll(selector).forEach((b) => b.setAttribute('aria-pressed', b.dataset[key] === value));
 function refresh() {
+  player.changed();
   if (!sameRefExists(chosen)) chosen = null;
   if (!empireOf(state.empire)) state.empire = state.doc.empires[0]?.id ?? null;
   if (state.region && !state.doc.map.regions.has(state.region)) state.region = null;
@@ -679,7 +699,7 @@ function refresh() {
   stage.dataset.tool = state.tool;
   if (state.tool !== 'select') showGrip(null);
   $('#undo').disabled = !state.past.length; $('#redo').disabled = !state.future.length;
-  draw(); drawPanels();
+  draw(); drawPanels(); dateBar.draw();
 }
 function drawPanels() { drawOptions(); drawList(); drawSettings(); drawMapPanel(); }
 const sameRefExists = (r) => r && (r.node ? state.doc.map.nodes.has(r.node) : state.doc.map.borders.get(r.border)?.points[r.index]);
@@ -841,6 +861,7 @@ function drawSettings() {
   mark('[data-part-of]', 'partOf', state.labelling ? 'label' : 'style');
   $('#e-trim').checked = e.trim; $('#delete').disabled = e.locked;
   $('#delete').title = e.locked ? 'Unlock this empire to delete it' : '';
+  $('#delete').textContent = datesWithLand(state.doc, e.id) > 1 ? 'Delete from all dates' : 'Delete';
 }
 const options = (names) => Object.entries(names).map(([value, name]) => new Option(name, value));
 $('#e-pattern').replaceChildren(...options(PATTERNS)); $('#e-border-style').replaceChildren(...options(BORDER_STYLES));
@@ -872,10 +893,10 @@ $('#duplicate').onclick = () => {
   state.empire = `e${count}`; setDoc({ ...state.doc, count, empires });
 };
 $('#delete').onclick = () => {
-  const { empires, map } = state.doc, at = empires.findIndex((e) => e.id === state.empire), { name, id } = empires[at];
+  const { empires } = state.doc, all = datesWithLand(state.doc, state.empire) > 1, at = empires.findIndex((e) => e.id === state.empire), { name, id } = empires[at];
   state.empire = (empires[at + 1] ?? empires[at - 1])?.id ?? null;
-  setDoc({ ...state.doc, map: removeEmpire(map, id), empires: empires.toSpliced(at, 1) });
-  say(`Deleted ${name}. Undo brings it back.`);
+  setDoc(deleteEmpire(state.doc, id));
+  say(`Deleted ${name}${all ? ' from all dates' : ''}. Undo brings it back.`);
 };
 document.querySelectorAll('[data-tool]').forEach((b) => { if (b !== stage) b.onclick = () => { state.tool = b.dataset.tool; cancelSketch(); refresh(); }; });
 document.querySelectorAll('[data-effect]').forEach((b) => { b.onclick = () => { state.effect = b.dataset.effect; drawOptions(); }; });
@@ -997,7 +1018,7 @@ $('#centre').onchange = (e) => { state.centre = [Number(e.target.value), 0]; dra
 // ---------------------------------------------------------------- export
 
 const sizes = (width) => { const f = frame(), long = Math.max(f.width, f.height); return [Math.round((width * f.width) / long), Math.round((width * f.height) / long)]; };
-const picture = (width) => svgFile(state.view, { ...state.doc, base, detail, transparent: $('#transparent').checked }, width);
+const picture = (width) => svgFile(state.view, { ...state.doc, base, detail, transparent: $('#transparent').checked && !video.active(), date: video.date() }, width);
 /** `long` is the long side in pixels. The SVG, the PNG and the preview come from one function. */
 async function makeExport(kind, long = Number($('#png-width').value)) {
   if (isSmall(frame())) await loadDetail();
@@ -1008,18 +1029,24 @@ let previewUrl = null;
 async function drawPreview() {
   const old = previewUrl, image = $('#preview-image');
   previewUrl = URL.createObjectURL(await makeExport('svg', 1280));
-  image.src = previewUrl; $('#preview').classList.toggle('clear', $('#transparent').checked);
+  image.src = previewUrl; $('#preview').classList.toggle('clear', $('#transparent').checked && !video.active());
   await image.decode().catch(() => {});
   if (old) URL.revokeObjectURL(old);
 }
 function openExport() {
   const now = $('#png-width').value || '4000';
   $('#png-width').replaceChildren(...[2000, 4000, 8000].map((long) => new Option(`${sizes(long).join(' × ')} px`, long)));
-  $('#png-width').value = now;
+  $('#png-width').value = now; video.show();
   $('#export').showModal();
   return drawPreview();
 }
 $('#transparent').onchange = drawPreview;
+const video = startVideo({
+  frame, say, changed: drawPreview, read: () => ({ title: state.title, doc: state.doc, view: state.view, base }),
+  detail: async () => { if (isSmall(frame())) await loadDetail(); return detail; },
+});
+/** The file name has the date, so that the pictures of two dates do not replace each other. */
+const exportTitle = () => { const { dates, at } = state.doc; return dates.length > 1 ? `${state.title}, ${dateText(dates[at])}` : state.title; };
 async function exportAs(kind) {
   $('#export').close();
   const started = performance.now(), { regions } = state.doc.map;
@@ -1031,7 +1058,7 @@ async function exportAs(kind) {
       makeExport(kind).then((blob) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); }, reject);
     });
     window.logLine('info', 'export', `Drawn in ${Math.round(performance.now() - started)} ms, ${Math.round(url.length * 0.00075)} KB`);
-    const saved = await window.pywebview.api.save_export(state.title, kind, url.slice(url.indexOf(',') + 1));
+    const saved = await window.pywebview.api.save_export(exportTitle(), kind, url.slice(url.indexOf(',') + 1));
     if (saved.error) throw new Error(saved.error);
     say(saved.result ? `Saved ${saved.result}.` : '');
   } catch (error) { window.logLine('error', 'export', `Failed: ${error.stack ?? error}`); say(`The export failed. ${error.message ?? error}`, true); }
@@ -1060,10 +1087,21 @@ const library = startLibrary({
   rename: (title) => { state.title = title; },
   useSettings: (settings) => { if (['take', 'dispute', 'empty'].includes(settings.mode)) { state.mode = settings.mode; drawOptions(); } ownThemes = goodThemes(settings.themes); drawThemes(); },
 });
+const dateBar = startDateBar({
+  read: () => ({ doc: state.doc, base }), go: goToDate,
+  apply: (doc, message = '') => { chosen = null; state.region = null; setDoc(doc); say(message); },
+});
+const player = startPlayer({
+  stage, go: goToDate, mark: dateBar.mark, say,
+  read: () => ({ doc: state.doc, view: state.view, base, x: state.x, y: state.y, k: state.k }),
+  names: (doc) => placesOf(scene(doc), frame()), words: (doc) => furniture(scene(doc), frame()),
+  // End a zoom, a turn of the globe or a drawing that is not finished.
+  ready: () => { stopGlide(); action = null; chosen = null; state.region = null; sketch = []; hover = null; cursor = null; dropPreview(); if (turning) drawBase(); refresh(); settle(); },
+});
 showProject(blankProject());
 window.logLine('info', 'page', `Ready in ${Math.round(performance.now())} ms. Screen ${screen.width} × ${screen.height}, scale ${devicePixelRatio}, language ${navigator.language}. ${navigator.userAgent}`);
-new ResizeObserver(() => settle()).observe(stage);
+new ResizeObserver(() => { player.resized(); settle(); }).observe(stage);
 
 // For the end-to-end check in scripts/check_e2e.py.
-window.mamlaka = { library, written: () => writeProject(state), state, setDoc, refresh, place, fit, zoom, drawBase, makeExport, exportAs, dragTo, countries, toScreen, newEmpire, base, near: () => near, loadDetail,
-  places: () => places, frame, openExport, chooseCrop, setAction: (a) => { action = a; }, planar: await import('./planar.js'), page: await import('./page.js') };
+window.mamlaka = { library, written: () => writeProject(state), write: writeProject, state, setDoc, goToDate, player, refresh, place, fit, zoom, drawBase, makeExport, exportAs, dragTo, countries, toScreen, newEmpire, base, near: () => near, loadDetail,
+  places: () => places, frame, openExport, chooseCrop, setAction: (a) => { action = a; }, planar: await import('./planar.js'), page: await import('./page.js'), dates: await import('./dates.js'), video, film: await import('./film.js') };

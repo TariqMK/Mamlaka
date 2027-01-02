@@ -6,6 +6,7 @@ import { AUTO_LABEL } from '../mamlaka/web/js/labels.js';
 import { newPage } from '../mamlaka/web/js/page.js';
 import { newEmpire } from '../mamlaka/web/js/empires.js';
 import { blankProject, ProjectError, readProject, writeProject } from '../mamlaka/web/js/project.js';
+import { addDate, openDate } from '../mamlaka/web/js/dates.js';
 import { blob, box, random } from './helpers.js';
 
 function example() {
@@ -18,7 +19,7 @@ function example() {
   empires[2].label = { text: 'مملکت', at: [12.5, -3.25], size: 14.25, rotate: -20, curve: 0.35, stretch: 0.4, visible: true };
   const page = { ...newPage(), theme: 'parchment', colours: { sea: '#C9D6D3' }, title: 'Title', subtitle: 'زیریں', credit: '', legend: false, words: 'ur', script: 'NotoNaskh', show: { borders: false, lakes: true, rivers: true, graticule: true },
     places: { title: 'top', legend: 'top-right', credit: 'bottom' }, crop: { shape: '16:9', at: [170, 12], width: 321.5, ratio: 16 / 9 } };
-  return { title: 'The Pacific, 1550 / مملکت', projection: 'mercator', centre: [150, 0], doc: { map, empires, count: 5, page } };
+  return { title: 'The Pacific, 1550 / مملکت', projection: 'mercator', centre: [150, 0], doc: { map, empires, count: 5, page, dates: [], at: 0 } };
 }
 
 test('save and open gives exactly the same project, again and again', () => {
@@ -91,5 +92,58 @@ test('wrong or hostile values are refused and named', () => {
 });
 
 test('a file from a newer version is not called damaged', () => {
-  assert.throws(() => readProject('{"schema_version":2}'), (e) => e instanceof ProjectError && !e.damaged && /newer version/.test(e.message));
+  assert.throws(() => readProject('{"schema_version":3}'), (e) => e instanceof ProjectError && !e.damaged && /newer version/.test(e.message));
+});
+
+/** Three dates. The land and the place of one name change on the second date. */
+function dated() {
+  const project = example();
+  let doc = addDate(addDate(project.doc, { year: -44 }), { year: 1550, label: '957 ہجری "<b>"' });
+  doc = { ...doc, map: addLand(doc.map, prepareRing(box(-40, -20, -20, 0)), { empire: 'e2' }), empires: doc.empires.map((e) => (e.id === 'e3' ? { ...e, label: { ...e.label, at: [1, 2], rotate: 5 } } : e)) };
+  return { ...project, doc: addDate(doc, { year: 1700 }) };
+}
+
+test('a project with dates comes back exactly, on the date that was open', () => {
+  for (const at of [0, 1, 2]) {
+    const before = { ...dated() };
+    before.doc = openDate(before.doc, at);
+    const text = writeProject(before), after = readProject(text);
+    assert.equal(JSON.parse(text).schema_version, 2);
+    assert.deepEqual(after, before);
+    assert.equal(writeProject(after), text);
+  }
+});
+
+test('a project with one date or none keeps the format that version 1.1.0 can open', () => {
+  const plain = example(), none = JSON.parse(writeProject(plain));
+  assert.equal(none.schema_version, 1);
+  assert.deepEqual(Object.keys(none), ['schema_version', 'title', 'next_id', 'map', 'elements', 'empires', 'labels', 'regions', 'nodes', 'borders']);
+  const one = { ...plain, doc: addDate(plain.doc, { year: 1550, label: 'x' }) }, { date, ...rest } = JSON.parse(writeProject(one));
+  assert.deepEqual(date, { year: 1550, label: 'x' });
+  assert.deepEqual(rest, none);
+  assert.deepEqual(readProject(writeProject(one)), one);
+});
+
+test('damaged dates are refused', () => {
+  const good = writeProject(dated()), bad = (change) => {
+    const data = JSON.parse(good);
+    change(data);
+    assert.throws(() => readProject(JSON.stringify(data)), ProjectError, String(change));
+  };
+  bad((d) => { d.dates = {}; });
+  bad((d) => { d.dates = [d.dates[0]]; });
+  bad((d) => { d.dates.reverse(); });
+  bad((d) => { d.dates[1].year = d.dates[0].year; });
+  bad((d) => { d.dates[0].year = 0; });
+  bad((d) => { d.dates[0].year = '1550'; });
+  bad((d) => { d.dates[0].year = 1.5; });
+  bad((d) => { d.dates[0].label = null; });
+  bad((d) => { d.open_date = 3; });
+  bad((d) => { d.open_date = '0'; });
+  bad((d) => { d.dates[2].regions[0].claims = { e99: 'core' }; });
+  bad((d) => { d.dates[2].borders.pop(); });
+  bad((d) => { d.dates[1].names[0].empire = '__proto__'; });
+  bad((d) => { d.dates[1].names[0].rotate = '1)"'; });
+  const one = JSON.parse(writeProject({ ...example(), doc: addDate(example().doc, { year: 5 }) }));
+  assert.throws(() => readProject(JSON.stringify({ ...one, date: { year: 0, label: '' } })), ProjectError);
 });

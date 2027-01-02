@@ -6,6 +6,7 @@ import logging
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -15,13 +16,15 @@ import time
 from pathlib import Path
 
 import webview
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 
 from mamlaka import app_log, system, update_check
 from mamlaka._version import __version__
 from mamlaka.store import Store, data_folder, file_stem, trash_name, write_safely
+from mamlaka.video import Video
 
 log = logging.getLogger("mamlaka.app")
+export_log = logging.getLogger("mamlaka.export")
 projects_log = logging.getLogger("mamlaka.projects")
 settings_log = logging.getLogger("mamlaka.settings")
 
@@ -33,12 +36,13 @@ SIZE, MIN_SIZE = (1280, 820), (900, 600)  # Of the window.
 for ending, kind in {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".ttf": "font/ttf"}.items():
     mimetypes.add_type(kind, ending)
 
-FILE_TYPES = {"svg": "SVG image (*.svg)", "png": "PNG image (*.png)"}
+FILE_TYPES = {"svg": "SVG image (*.svg)", "png": "PNG image (*.png)", "mp4": "MP4 video (*.mp4)"}
 PROJECT_TYPES = ("Mamlaka project (*.mamlaka)",)
-WAITS = {"choose_folder", "choose_project", "save_copy", "save_export", "check_updates"}
+WAITS = {"choose_folder", "choose_project", "save_copy", "save_export", "start_video", "finish_video", "check_updates"}
 
 
-def create_server():
+def create_server(add_frame=None):
+    """`add_frame` takes the frames of a video. They are too large for the other link between the page and Python."""
     server = Flask(__name__, static_folder=str(WEB), static_url_path="")
 
     @server.get("/")
@@ -48,6 +52,10 @@ def create_server():
     @server.get("/api/about")
     def about():
         return jsonify(version=VERSION)
+
+    @server.post("/video/<key>")
+    def video(key):
+        return jsonify(add_frame(key, request.get_data(), request.args.get("copies", 1, int), "packed" in request.args))
 
     return server
 
@@ -99,6 +107,7 @@ class Api:
         self._saved = False
         self._answered = threading.Event()
         self._settings = {}
+        self._video = None
         self._release_page = update_check.RELEASES_PAGE
 
     def _choose(self, kind, **options):
@@ -206,8 +215,50 @@ class Api:
         path = self._choose(webview.FileDialog.SAVE, save_filename=f"{file_stem(name)}.{kind}", file_types=(FILE_TYPES[kind],))
         if path:
             write_safely(path, base64.b64decode(content))
-        logging.getLogger("mamlaka.export").info("Export file: %s", path or "cancelled")
+        export_log.info("Export file: %s", path or "cancelled")
         return path and path.name
+
+    @answers
+    def start_video(self, name, width, height, fps):
+        """Ask where to save a video. Returns the key that its frames need, or None when cancelled."""
+        path = self._choose(webview.FileDialog.SAVE, save_filename=f"{file_stem(name)}.mp4", file_types=(FILE_TYPES["mp4"],))
+        export_log.info("Video file: %s", path or "cancelled")
+        if not path:
+            return None
+        self._stop_video()
+        video = Video(path, width, height, fps)
+        # Another program on this computer cannot guess the key, so it cannot add frames.
+        key = secrets.token_urlsafe(16)
+        self._video = key, video
+        return key
+
+    def _video_of(self, key):
+        if not self._video or self._video[0] != key:
+            raise ValueError("The video was stopped.")
+        return self._video[1]
+
+    def _stop_video(self):
+        """Stop the video that is not finished, if there is one, and remove its file."""
+        now, self._video = self._video, None
+        if now:
+            now[1].cancel()
+
+    @answers
+    def _add_frame(self, key, pixels, copies, packed):
+        self._video_of(key).add(pixels, copies, packed)
+
+    @answers
+    def finish_video(self, key):
+        video = self._video_of(key)
+        self._video = None
+        video.finish()
+        export_log.info("Saved the video: %d frames, %d KB", video.frames, video.path.stat().st_size / 1000)
+        return video.path.name
+
+    @answers
+    def cancel_video(self, key):
+        if self._video and self._video[0] == key:
+            self._stop_video()
 
     @answers
     def log(self, level, area, text):
@@ -325,7 +376,7 @@ def fit_screen(window):
 def create_window(folder=None, **options):
     api = Api(folder or data_folder())
     api._window = webview.create_window(
-        "Mamlaka", create_server(), js_api=api, width=SIZE[0], height=SIZE[1], min_size=MIN_SIZE,
+        "Mamlaka", create_server(api._add_frame), js_api=api, width=SIZE[0], height=SIZE[1], min_size=MIN_SIZE,
         background_color="#161616", **options
     )
     api._window.events.initialized += lambda: fit_screen(api._window)
@@ -335,6 +386,7 @@ def create_window(folder=None, **options):
 
 def leave(window, code=0):
     """End the process, even if pywebview still waits for a closed page. Saves are finished first."""
+    window._js_api._stop_video()
     with window._js_api._store._lock:
         app_log.end()
         for stream in (sys.stdout, sys.stderr):
@@ -406,6 +458,16 @@ SELF_TEST_JS = """window.selfTest = null; (async () => {
 })().catch((e) => { window.selfTest = { error: String(e) }; }); null"""
 
 
+def video_test(path):
+    """Make a short video. This proves that the video library is in the build."""
+    video = Video(path, 64, 36, 30)
+    for shade in range(0, 250, 10):
+        video.add(bytes([shade, 80, 120, 255]) * (64 * 36))
+    video.finish()
+    if b"avc1" not in path.read_bytes():
+        raise ValueError("The video is not H.264.")
+
+
 def self_test():
     """Start the whole app in a hidden window with an empty data folder, and check that no part is missing."""
     folder = Path(tempfile.mkdtemp(prefix="mamlaka-self-test-"))
@@ -437,6 +499,7 @@ def self_test():
             made = wait(window, "window.selfTest", "The export")
             if made.get("error") or made["version"] != VERSION or min(made["svg"], made["png"], made["licences"]) < 10000:
                 raise ValueError(f"Not as expected: {made}")
+            video_test(folder / "test.mp4")
             finish()
         except BaseException as error:
             finish(repr(error))

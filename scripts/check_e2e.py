@@ -2,7 +2,7 @@
 
 Usage: python scripts/check_e2e.py <output folder> [step ...]
 Runs every step, or only the named steps.
-Writes report.json, the exported files and, on macOS, pictures of the app window.
+Writes report.json, the exported files, a video and, on macOS, pictures of the app window.
 Keep the window visible while it runs. The native file dialogs and the Trash are replaced, so they
 are not tested. The answer of GitHub to the update check is made up. Projects go in <output folder>/data, never in the real data folder.
 """
@@ -29,9 +29,9 @@ BROKEN = b'{"schema_version":1,"title":"Broken","map":{"proj'
 # Type a title, as a person does, and leave it unfinished.
 CLOSE_JS = """document.querySelector('#new-empire').click(); document.querySelector('#title').focus();
 document.querySelector('#title').select(); document.execCommand('insertText', false, 'Closed in time'); null"""
-# Names every control that is cut off at the side of the smallest window.
-SMALL_JS = """[...document.querySelectorAll('header *, #options *, aside *')].filter(e => {
-  const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1);
+# Names every control that is cut off at the side of the smallest window, and the settings if they cover the date bar.
+SMALL_JS = """[...document.querySelectorAll('header *, #options *, aside *, #dates > button')].filter(e => {
+  const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1 || (e.id === 'settings' && r.bottom > document.querySelector('main').getBoundingClientRect().bottom + 1));
 }).map(e => e.id || e.textContent.trim().slice(0, 30)).join(', ')"""
 
 
@@ -58,6 +58,8 @@ def run(window, out):
             report[name]["seconds"] = round(time.time() - started, 2)
             (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
             picture(window, out / f"window-{name}.png")
+        if "video" in report:
+            report["video file"] = video_file(out, report["video"]["result"])
         window.resize(*SMALLEST)
         time.sleep(0.8)
         fits = window.evaluate_js(SMALL_JS)
@@ -74,6 +76,17 @@ def run(window, out):
     finally:
         (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
         close_like_a_user(window)
+
+
+def video_file(out, made):
+    """Read the video again. It must have every frame, and Cancel must leave nothing."""
+    import av
+
+    with av.open(str(out / "Video check.mp4")) as file:
+        sizes = [(f.width, f.height) for f in file.decode(video=0)]
+    left = [p.name for p in out.iterdir() if p.name.startswith(".saving-") or p.name == "Cancelled.mp4"]
+    ok = isinstance(made, dict) and sizes == [tuple(made["size"])] * made["frames"] and not left
+    return {"ok": ok, "result": f"{len(sizes)} frames, {sizes[0]}, left: {left}", "seconds": 0}
 
 
 def reopen(window):
@@ -146,8 +159,8 @@ def main():
     store.send2trash = lambda path: Path(path).rename(out / "trash" / Path(path).name)
     make = app.create_server
 
-    def server_with_gaps():
-        server = make()
+    def server_with_gaps(*options):
+        server = make(*options)
 
         @server.before_request
         def gaps():

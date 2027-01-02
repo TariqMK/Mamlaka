@@ -11,6 +11,7 @@ const SHORTCUTS = {
   'Map without a mouse': [['Move the crosshair', 'Arrow keys'], ['Move it far', `${SHIFT} + arrows`], ['Move it 1 pixel', `${ALT} + arrows`], ['Click, pick up or put down', 'Space'], ['Add a point to a border', 'Enter']],
   View: [['Move the map, or turn the globe', 'Space + drag'], ['Zoom in or out', '+', '-'], ['Show the whole page', '0']],
   Project: [['Projects', COMMAND, 'O'], ['Save now', COMMAND, 'S'], ['Export', COMMAND, 'E'], ['Undo', COMMAND, 'Z'], ['Redo', COMMAND, SHIFT, 'Z'], ['This list', '?']],
+  Dates: [['Earlier or later date', 'Left', 'Right'], ['Edit the open date', 'Enter'], ['Stop playing', 'Esc']],
   'Empire list': [['Choose an empire', 'Up', 'Down'], ['Change the order', ALT, 'Up', 'Down']],
 };
 $('#shortcut-list').replaceChildren(...Object.entries(SHORTCUTS).map(([title, rows]) => {

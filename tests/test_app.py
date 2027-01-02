@@ -10,7 +10,7 @@ from mamlaka import app
 def test_page_and_its_files_are_served():
     client = app.create_server().test_client()
     assert client.get("/api/about").json["version"].startswith("v")
-    for name in ("", "style.css", "js/app.js", "js/planar.js", "js/render.js", "js/library.js", "js/project.js", "js/text.js", "js/errors.js", "js/help.js", "licences.txt", "icon.png", "js/page.js", "js/load.js", "vendor/d3-geo.min.js", "fonts/NotoNastaliq.ttf",
+    for name in ("", "style.css", "js/app.js", "js/planar.js", "js/render.js", "js/library.js", "js/project.js", "js/text.js", "js/errors.js", "js/help.js", "licences.txt", "icon.png", "js/page.js", "js/load.js", "js/film.js", "js/video.js", "js/change.js", "vendor/d3-geo.min.js", "fonts/NotoNastaliq.ttf",
                  "data/base-50m.json", "data/base-10m.json", "data/countries.json"):
         assert client.get(f"/{name}").status_code == 200, name
     assert client.get("/../app.py").status_code == 404
@@ -125,7 +125,7 @@ def test_every_bundled_part_has_its_licence():
     text = (app.WEB / "licences.txt").read_text(encoding="utf-8")
     fonts = [f.stem[4:] for f in (app.WEB / "fonts").glob("OFL-*.txt")]
     assert len(fonts) == len(list((app.WEB / "fonts").glob("*.ttf")))
-    for name in [*fonts, "d3-geo", "HarfBuzz", "bidi-js", "Lucide", "Flask", "pywebview", "Send2Trash", "truststore"]:
+    for name in [*fonts, "d3-geo", "HarfBuzz", "bidi-js", "Lucide", "Flask", "pywebview", "Send2Trash", "truststore", "av 15", "FFmpeg", "x264"]:
         assert name in text, name
 
 

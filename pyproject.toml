@@ -12,6 +12,8 @@ dependencies = [
     "pywebview>=6.2",
     "pywebview[qt]>=6.2; sys_platform == 'linux'",
     "send2trash>=2.1",
+    # Makes the videos. Version 16 needs macOS 14, and Mamlaka works on macOS 13.
+    "av>=15.1,<16",
     # Lets the system check certificates. Python's own check fails on some Windows computers and in a built macOS app.
     "truststore>=0.10; python_version >= '3.10'",
 ]
