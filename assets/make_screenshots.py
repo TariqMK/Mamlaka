@@ -16,7 +16,7 @@ import time
 import traceback
 from pathlib import Path
 
-WIDTH, HEIGHT, SCALE = 1120, 720, 2
+WIDTH, HEIGHT, SCALE = 1120, 800, 2  # Below 721, the cards of the dates are smaller.
 GIF_WIDTH, GIF_EVERY = 840, 3  # One of every 3 frames of the video, so 10 each second.
 os.environ.update(QT_API="pyside6", QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR=str(SCALE))
 # A window out of sight cannot use the graphics card. With it, every picture is empty.
