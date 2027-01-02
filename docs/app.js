@@ -90,6 +90,15 @@ const showKind = (kind) => { pick($('#kinds'), 'kind', kind); $('#kind-text').te
 $$('#kinds [data-pick]').forEach((b) => { b.onclick = () => { chosen = true; showKind(b.dataset.pick); }; });
 $$('#themes [data-pick]').forEach((b) => { b.onclick = () => pick($('#themes'), 'theme', b.dataset.pick); });
 
+// ---------------------------------------------------------------- the video of all dates
+
+const film = $('#play video'), playButton = $('#play-button');
+let paused = still.matches; // Nothing moves by itself when the visitor asked for less motion.
+const startFilm = () => film.play().catch(() => {}); // A browser can refuse. The button still works.
+film.onplay = film.onpause = () => { playButton.textContent = film.paused ? 'Play' : 'Pause'; };
+playButton.onclick = () => { paused = !film.paused; if (paused) film.pause(); else startFilm(); };
+new IntersectionObserver(([{ isIntersecting }]) => { if (!isIntersecting) film.pause(); else if (!paused) startFilm(); }, { threshold: 0.4 }).observe(film);
+
 let seconds = 0;
 setInterval(() => {
   if (document.hidden || still.matches) return;

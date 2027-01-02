@@ -1,6 +1,6 @@
 ![Mamlaka. Draw the empires of the world.](assets/banner.png)
 
-Draw the borders of empires on a world map, then save the map as a picture. Works offline. No account, no tracking.
+Draw the borders of empires on a world map, then save the map as a picture or a video. Works offline. No account, no tracking.
 
 See it work on the [Mamlaka website](https://tariqmk.github.io/Mamlaka/).
 
@@ -21,6 +21,18 @@ Neighbours share one border, so there are no gaps between them. Move a shared bo
 ![The same map in the Parchment theme, with a title and a legend](assets/screenshots/finished-map.png)
 
 Choose a theme, add a title, and crop the map to the shape that you need. The legend makes itself. Save the map as a PNG picture, or as an SVG file that stays sharp at every size.
+
+### Borders that change over time
+
+![The date bar below the map, with four dates and a chart of the land that each empire has](assets/screenshots/dates.png)
+
+Add a date for each year that matters, and change the borders on it. The date bar shows all dates, and how much land each empire has on each one. Select a date to open its map.
+
+### Play it, or save it as a video
+
+![The land of three invented empires spreads and shrinks from 1480 to 1610](assets/gifs/play.gif)
+
+Select **Play**, and the land spreads from each date to the next. Names move with it. Save the same movement as an MP4 video for a lesson, a slide or a post.
 
 ### From the whole world to one region
 
@@ -44,7 +56,7 @@ Names and titles in Urdu and Arabic have the correct joined letters. The legend 
 
 ## Privacy
 
-- Your maps never leave your computer.
+- Your maps never leave your computer. Pictures and videos are made on it too.
 - No account, no tracking, no adverts.
 - All features for maps work without the internet.
 - Your maps and settings are in the `Mamlaka-data` folder, next to the app.
@@ -112,12 +124,38 @@ Select **Take**, **Dispute** or **Only empty land** to choose what happens when 
 1. Select **Map** in the side panel. Choose a theme and type a title.
 2. To move the name of an empire, select **Select** and drag the name on the map. To change its size, angle or curve, select **Empires**, then **Label**.
 3. Select **Crop** and choose the part of the map to show.
-4. Select **Export**, then **Save PNG** or **Save SVG**.
+4. Select **Export**, then **Save PNG** or **Save SVG**. If the project has two or more dates, the picture shows the open date.
 
 Mamlaka saves your project after each change. Select **Projects** to open another one. Select **Help**, then **Keyboard shortcuts**, to see all keys.
 
 > [!NOTE]
 > Coasts, rivers and lakes are as they are today. To draw an empire past the modern coast, turn off **Trim to the coast**.
+
+### Show how borders change
+
+1. Draw the map for the first date.
+2. Select **Add date** below the map. Type the year of this map, and select **CE** or **BCE**. You can also type a label, such as "699 AH". The date bar and the video then show the label in place of the year.
+3. Select **Add date** again and type the next year. The new date starts as a copy of the land on the open date.
+4. Change the borders. The other dates stay as they are.
+5. To open a different date, select it on the date bar. To change or delete the open date, select it again.
+6. Select **Play** to see all changes from the open date. To stop, press Esc.
+
+Each date has its own land and its own places for names. All dates share the list of empires, their names and colours, the theme, the title and the crop.
+
+> [!NOTE]
+> Version 1.2.1 and earlier cannot open a project with two or more dates.
+
+### Save a video
+
+You need a project with two or more dates.
+
+1. Select **Export**, then **Video of all dates**.
+2. Choose the **Size**: 1080p or 4K. The video has the shape of the crop.
+3. Choose the **Speed**: 1 to 8 seconds for each change.
+4. To leave the year or label out of the video, turn off **Show the date on the map**.
+5. Select **Save video** and choose a place for the file. To stop, select **Cancel**. Mamlaka then removes the unfinished file.
+
+The video is an MP4 file without sound.
 
 ### Check for updates
 
@@ -151,12 +189,12 @@ On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`. The data 
 <details>
 <summary><strong>Run the tests</strong></summary>
 
-1. Install the tools: `npm ci` and `.venv/bin/python -m pip install pytest`
+1. Install the tools: `npm ci` and `.venv/bin/python -m pip install pytest`. The tests of the map code need Node.js 20 or later.
 2. Test the map code: `npm test`
 3. Test the Python code: `.venv/bin/python -m pytest`
 4. Check the whole app in its window: `.venv/bin/python scripts/check_e2e.py <output folder>`
 
-`python -m mamlaka --self-test` starts the app in a hidden window, draws a picture and prints the version. The release workflow does this with each finished build.
+`python -m mamlaka --self-test` starts the app in a hidden window, draws a picture, makes a short video and prints the version. The release workflow does this with each finished build.
 
 </details>
 
@@ -169,7 +207,8 @@ The website is in `docs`. GitHub Pages shows it from the `main` branch.
 2. After a change to the themes, the base map or the lettering, run `npm ci`, then `node scripts/build_site_map.mjs`. It draws the maps on the page again with the map code of the app.
 3. If the colours of a theme changed, change them in `docs/style.css` too.
 4. If the icon or the social card changed, copy `assets/icon/mamlaka.svg` to `docs/icon.svg` and `assets/social-card.png` to `docs/social-card.png`. Make `docs/apple-touch-icon.png` again at 180 x 180 px.
-5. To see the page, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory docs` and open `http://127.0.0.1:8765`.
+5. `docs/play.mp4` and `docs/play.jpg` come from the screenshot command below. The app makes the video.
+6. To see the page, run `python3 -m http.server 8765 --bind 127.0.0.1 --directory docs` and open `http://127.0.0.1:8765`.
 
 </details>
 
@@ -185,10 +224,10 @@ The website is in `docs`. GitHub Pages shows it from the `main` branch.
 <summary><strong>Update the screenshots</strong></summary>
 
 1. Get the release tags with `git fetch --tags`. The pictures show the version of the newest release. Before the first release they show no version.
-2. Run this command. It opens the real app out of sight, draws three invented empires and replaces the pictures in `assets/screenshots`.
+2. Run this command. It opens the real app out of sight, draws three invented empires and replaces the pictures in `assets/screenshots`. It also saves a video with the app. From it, it makes `assets/gifs/play.gif`, and `play.mp4` and `play.jpg` in `docs`.
 
    ```bash
-   uv run --python 3.12 --no-project --with "pywebview[pyside6]" --with flask --with send2trash --with truststore python assets/make_screenshots.py
+   uv run --python 3.12 --no-project --with "pywebview[pyside6]" --with flask --with send2trash --with truststore --with "av>=15.1,<16" --with pillow python assets/make_screenshots.py
    ```
 
 3. Look at each picture before you commit it.
