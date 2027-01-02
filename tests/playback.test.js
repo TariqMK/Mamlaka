@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { arrivals } from '../mamlaka/web/js/spread.js';
 import { movingNames, startFront } from '../mamlaka/web/js/front.js';
+import { pace } from '../mamlaka/web/js/change.js';
+import { planChange } from '../mamlaka/web/js/plan.js';
 
 const rect = (x, y, w, h) => `M${x},${y}L${x + w},${y}L${x + w},${y + h}L${x},${y + h}Z`;
 const land = (empire, ...box) => ({ path: rect(...box), claims: { [empire]: 'core' } });
@@ -96,4 +98,23 @@ test('a name on both dates moves, and other names fade', () => {
   assert.deepEqual(Object.entries(show(0)).filter(([, n]) => n.opacity).map(([k]) => k).sort(), ['e1', 'e2-old', 'e4-old']);
   assert.deepEqual(Object.entries(show(1)).filter(([, n]) => n.opacity).map(([k]) => k).sort(), ['e1', 'e3-new', 'e4-new']);
   assert.deepEqual([half['e4-old'].y, half['e4-new'].y], [15, 15]);
+});
+
+test('the land passes a date without a stop, and only the first and last date are slow', () => {
+  const speed = (p, ...ends) => (pace(p + 1e-4, ...ends) - pace(p, ...ends)) / 1e-4, near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} is not ${b}`);
+  for (const ends of [[true, false], [false, false], [false, true], [true, true]]) {
+    assert.deepEqual([pace(0, ...ends), pace(1, ...ends)], [0, 1]);
+    near(speed(0, ...ends), ends[0] ? 0 : 1); near(speed(1 - 1e-4, ...ends), ends[1] ? 0 : 1);
+    for (let p = 0; p < 1; p += 0.01) assert.ok(pace(p + 0.01, ...ends) > pace(p, ...ends));
+  }
+});
+
+test('a plan that was made in a worker gives the same pictures', () => {
+  const pictures = () => ({ from: picture([10, 10, 20, 50, RED]), to: picture([10, 10, 120, 50, RED]) }), one = pictures(), two = pictures();
+  const sides = { before: [land('e1', 10, 10, 20, 50)], after: [land('e1', 10, 10, 120, 50)], width: W, height: H, uneven: false, cells: 20000 };
+  const job = { land: sides, edges: { e1: EDGE[0] }, pictures: [null, two], width: W, height: H, view: { x: 0, y: 0, unit: 1 } };
+  const [none, plan] = structuredClone(planChange(structuredClone(job)));
+  assert.equal(none, null);
+  const here = front(one.from, one.to, arrivals(sides)), there = startFront({ ...two, width: W, height: H, plan });
+  for (const t of [0.2, 0.6, 1]) { assert.deepEqual(here.advance(t), there.advance(t)); assert.deepEqual(one.from, two.from); }
 });

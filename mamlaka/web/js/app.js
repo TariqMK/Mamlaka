@@ -4,7 +4,7 @@ import { addLand, borderPoints, cutLand, deletePoint, dragTest, empiresAtPoint, 
 import { borderPath, layers, linePath, makeView, patternTransform, PROJECTIONS, regionPath, shapes, swatch, WORLD } from './render.js';
 import { CORNERS, CROPS, WORDS, cropFrame, furniture, labelPlaces, pageUnit, pngFile, ratioOf, svgFile } from './page.js';
 import { contains, detailPaths, grown, isSmall, unpack } from './detail.js';
-import { thinned, turned } from './globe.js';
+import { spun, thinned, throwSpeed, turned } from './globe.js';
 import { AUTO_LABEL, drawLabels, inWindow, labelTransform, onLabel } from './labels.js';
 import { COLOURS, edgeColour, isTheme, liveTheme, resolveTheme, setVariables, THEMES } from './themes.js';
 import { loadFonts, missing, SCRIPTS } from './text.js';
@@ -14,6 +14,7 @@ import { startLibrary } from './library.js';
 import { blankProject, writeProject } from './project.js';
 import { dateText, datesWithLand, deleteEmpire, openDate, sameDates, settleDates } from './dates.js';
 import { startDateBar } from './datebar.js';
+import { startPictures } from './pictures.js';
 import { startPlayer } from './player.js';
 import { startVideo } from './video.js';
 import { BORDER_STYLES, CONTROLS, duplicateEmpire, moveEmpire, newEmpire, PATTERNS } from './empires.js';
@@ -47,7 +48,7 @@ const frame = () => cropFrame(state.view, state.doc.page.crop);
 
 // What the window shows now. Only the parts that changed are drawn again.
 let shown = {}, places = [];
-function drawBase() { clearTimeout(turnTimer); state.view = makeView(d3, state.projection, state.centre); shown = {}; near = null; draw(); }
+function drawBase() { clearTimeout(turnTimer); stopSpin(); state.view = makeView(d3, state.projection, state.centre); shown = {}; near = null; draw(); }
 
 // Small areas use the detailed map. Its file is large, so it is loaded when it is first needed.
 let near = null, detail = null, detailLoading = null;
@@ -133,9 +134,13 @@ function settle() {
 // Draw the complete map when the movement stops.
 let turnTimer, turning = null; // The names, each with its place on the globe.
 function turnGlobe(from, to) {
-  const { crop } = state.doc.page, half = WORLD / 2, spot = (p) => { const [x, y] = inWorld(p); return [x / half - 1, 1 - y / half]; };
-  const centre = turned(state.centre, spot(from), spot(to)), view = makeView(d3, 'globe', centre);
-  if (crop.shape !== 'world' && state.view.faces(crop.at) && !view.faces(crop.at)) { say('The middle of the crop frame must stay in view.'); return; }
+  const half = WORLD / 2, spot = (p) => { const [x, y] = inWorld(p); return [x / half - 1, 1 - y / half]; };
+  return turnTo(turned(state.centre, spot(from), spot(to)));
+}
+/** Show another side of the globe. Gives false when the crop frame would go out of view. */
+function turnTo(centre) {
+  const { crop } = state.doc.page, view = makeView(d3, 'globe', centre);
+  if (crop.shape !== 'world' && state.view.faces(crop.at) && !view.faces(crop.at)) { say('The middle of the crop frame must stay in view.'); return false; }
   turning ??= places.map((l) => ({ ...l, place: state.view.projection.invert([l.x, l.y]) }));
   state.centre = centre; state.view = view; near = null; shown = {};
   const f = frame(), zoomed = state.k / fitZoom(f), unit = pageUnit(f), light = makeView(d3, 'globe', centre);
@@ -148,7 +153,23 @@ function turnGlobe(from, to) {
   $('#map-page').setAttribute('transform', `translate(${f.x} ${f.y}) scale(${unit})`);
   drawOverlay(); drawCentre(); library.changed();
   clearTimeout(turnTimer); turnTimer = setTimeout(() => { drawBase(); updateDetail(); }, 150);
+  return true;
 }
+// Let go of the globe while it turns, and it spins on for a moment. A harder throw goes further.
+let spinning = 0;
+function spin(speed) {
+  let last = performance.now();
+  const step = (now) => {
+    const next = spun(state.centre, speed, Math.max(0, now - last));
+    last = now; speed = next.speed;
+    spinning = turnTo(next.centre) && speed ? requestAnimationFrame(step) : 0;
+  };
+  spinning = requestAnimationFrame(step);
+}
+function stopSpin() { cancelAnimationFrame(spinning); spinning = 0; }
+// Everything that the user does next stops the spin, so that the map is still.
+// A key that is still held, such as Space for the drag, does not count.
+for (const type of ['pointerdown', 'wheel', 'keydown']) addEventListener(type, (e) => { if (!e.repeat) stopSpin(); }, { capture: true, passive: true });
 /** The zoom that shows the whole page. */
 const fitZoom = (f) => Math.min(stage.clientWidth / f.width, stage.clientHeight / f.height) * (state.doc.page.crop.shape === 'world' ? 0.99 : 0.9);
 function fit() {
@@ -376,7 +397,7 @@ function glide(amount, at, smooth) {
   };
   gliding = requestAnimationFrame(step);
 }
-function stopGlide() { cancelAnimationFrame(gliding); gliding = 0; toZoom = 0; }
+function stopGlide() { cancelAnimationFrame(gliding); gliding = 0; toZoom = 0; stopSpin(); }
 stage.addEventListener('wheel', (e) => {
   e.preventDefault();
   glide(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025), pointer(e), Math.abs(e.deltaY) >= 50);
@@ -563,7 +584,11 @@ function move(at, e) {
   } else if (action.kind === 'pan' && (action.turns ??= state.projection === 'globe' && !!toLonLat(action.at))) {
     // A drag on the globe turns it. A drag beside it moves it, as on the other maps.
     const pan = action;
-    onFrame(() => { if (action === pan) { turnGlobe(pan.at, at); pan.at = at; } });
+    onFrame(() => {
+      if (action !== pan) return;
+      turnGlobe(pan.at, at); pan.at = at;
+      pan.path = [...(pan.path ?? []).slice(-20), { time: performance.now(), centre: state.centre }];
+    });
   } else if (action.kind === 'pan') {
     state.x += at[0] - action.at[0]; state.y += at[1] - action.at[1]; action.at = at;
     onFrame(place);
@@ -591,6 +616,7 @@ function release(e) {
     if (!change((map) => movePoint(map, done.ref, done.to))) drawEmpires();
   } else if (done?.kind === 'label' && done.to) setDoc(editLabel(done.label.id, { at: done.to }));
   else if (done?.kind === 'crop' && beforePreview) setDoc(state.doc);
+  else if (done?.path && !calm.matches) { const speed = throwSpeed(done.path, performance.now()); if (speed) spin(speed); }
 }
 stage.addEventListener('pointercancel', () => { action = null; stage.classList.remove('panning'); dropPreview(); drawEmpires(); });
 stage.addEventListener('dblclick', (e) => {
@@ -1087,8 +1113,15 @@ const library = startLibrary({
   rename: (title) => { state.title = title; },
   useSettings: (settings) => { if (['take', 'dispute', 'empty'].includes(settings.mode)) { state.mode = settings.mode; drawOptions(); } ownThemes = goodThemes(settings.themes); drawThemes(); },
 });
+// The cards show a flat map, also for the globe, so that changes on its far side can be seen too.
+const smallMaps = new Map();
+function pictures() {
+  const middle = state.projection === 'globe' ? 0 : state.centre[0];
+  if (!smallMaps.has(middle)) { smallMaps.clear(); smallMaps.set(middle, startPictures(makeView(d3, 'equal-earth', [middle, 0]), base)); }
+  return smallMaps.get(middle);
+}
 const dateBar = startDateBar({
-  read: () => ({ doc: state.doc, base }), go: goToDate,
+  read: () => ({ doc: state.doc, base, pictures }), go: goToDate,
   apply: (doc, message = '') => { chosen = null; state.region = null; setDoc(doc); say(message); },
 });
 const player = startPlayer({

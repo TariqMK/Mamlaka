@@ -139,3 +139,17 @@ export function landSizes(map, base) {
   }
   return measured.get(map);
 }
+
+/**
+ * What changed for each visible empire from one date to the next, the largest change first: { id, name, fill, text, size }.
+ * The text is "New", "Gone", or how much the land grew or shrank. Changes below half a percent are left out.
+ */
+export function landChanges(before, after, empires, base) {
+  const [a, b] = [before, after].map((map) => landSizes(map, base)), found = [];
+  for (const e of empires.filter((x) => x.visible)) {
+    const [old, now] = [a, b].map((sizes) => sizes[e.id]?.[e.trim ? 'land' : 'all'] ?? 0), part = old ? (now - old) / old : 0;
+    const text = !old && now ? 'New' : old && !now ? 'Gone' : Math.abs(part) < 0.005 ? '' : part >= 9.95 ? `\u00d7${Math.round(part + 1)}` : `${part > 0 ? '+' : '\u2212'}${Math.round(Math.abs(part) * 100)}%`;
+    if (text) found.push({ id: e.id, name: e.name, fill: e.fill, text, size: Math.abs(now - old) });
+  }
+  return found.sort((x, y) => y.size - x.size);
+}

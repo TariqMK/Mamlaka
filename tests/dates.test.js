@@ -1,10 +1,11 @@
-// Checks the dates of a project: each date keeps its own land and places of names, and the land chart is right.
+// Checks the dates of a project: each date keeps its own land and places of names, and the cards show the right changes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addDate, deleteDate, deleteEmpire, datesWithLand, editDate, landSizes, openDate, sameDates, settleDates, yearProblem, yearsBetween, yearText } from '../mamlaka/web/js/dates.js';
+import { addDate, deleteDate, deleteEmpire, datesWithLand, editDate, landChanges, landSizes, openDate, sameDates, settleDates, yearProblem, yearsBetween, yearText } from '../mamlaka/web/js/dates.js';
 import { newEmpire } from '../mamlaka/web/js/empires.js';
 import { addLand, check, emptyMap, prepareRing } from '../mamlaka/web/js/planar.js';
 import { blankProject } from '../mamlaka/web/js/project.js';
+import { areaOf } from '../mamlaka/web/js/pictures.js';
 import { box } from './helpers.js';
 
 const draw = (doc, empire, ...corners) => settleDates({ ...doc, map: addLand(doc.map, prepareRing(box(...corners)), { empire }) });
@@ -101,4 +102,24 @@ test('the chart counts land, not sea, and divides disputed land', () => {
   // The same box is half as large at 60 degrees north.
   const north = landSizes(addLand(emptyMap(), prepareRing(box(0, 58, 10, 62)), { empire: 'e1' }), base);
   near(north.e1.all, 20); assert.equal(north.e1.land, 0);
+});
+
+test('a card shows what each empire gained or lost, the largest change first', () => {
+  const base = { land: [[[[-170, -80], [-170, 80], [170, 80], [170, -80], [-170, -80]]]] };
+  const before = draw(draw(two(), 'e1', 0, 0, 10, 10), 'e2', 40, 0, 44, 4), after = draw(draw(before, 'e1', 10, 0, 15, 10), 'e3', 60, 0, 90, 10);
+  const empires = [...before.empires, { ...newEmpire(3), id: 'e3' }], list = (a, b, who = empires) => landChanges(a.map, b.map, who, base).map((c) => `${c.id} ${c.text}`);
+  assert.deepEqual(list(before, after), ['e3 New', 'e1 +50%']);
+  assert.deepEqual(list(after, before), ['e3 Gone', 'e1 \u221233%']);
+  assert.deepEqual(list(before, before), []);
+  assert.deepEqual(list(before, after, empires.map((e) => ({ ...e, visible: e.id !== 'e3' }))), ['e1 +50%'], 'A hidden empire is not on the card');
+  assert.deepEqual(list(draw(two(), 'e1', 0, 0, 1, 1), draw(two(), 'e1', 0, 0, 20, 10)), ['e1 \u00d7199']);
+});
+
+test('the small maps hold all the land, and never leave the sides of the world', () => {
+  for (const boxes of [[[10, 10, 20, 15]], [[900, 100, 990, 120]], [[0, 50, 1000, 450]], [[300, 10, 320, 480]], [[100, 100, 110, 110], [600, 300, 700, 320]]]) {
+    const a = areaOf(boxes, 487);
+    assert.ok(Math.abs(a.width / a.height - 16 / 9) < 1e-9 && a.x >= 0 && a.x + a.width <= 1000 + 1e-9);
+    for (const [l, t, r, b] of boxes) assert.ok(l >= a.x && r <= a.x + a.width + 1e-9 && t >= a.y && b <= a.y + a.height + 1e-9, JSON.stringify([boxes, a]));
+  }
+  assert.equal(areaOf([], 487).width, 1000);
 });

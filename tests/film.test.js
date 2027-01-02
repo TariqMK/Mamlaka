@@ -29,8 +29,8 @@ test('every shape gets a usual video size with even numbers', () => {
   for (let w = 1; w < 9; w += 0.37) for (const [a, b] of [size(w, 3), size(w, 3, 2160)]) assert.ok(a % 2 === 0 && b % 2 === 0 && Math.max(a, b) <= 3840, `${a} × ${b}`);
 });
 
-test('the length counts every change, every rest and the end', () => {
-  assert.deepEqual(filmPlan(5, 3), { fps: 30, change: 90, rest: 21, end: 60, frames: 504, seconds: 16.8 });
+test('the length counts the start, every change and the end, and no stop between them', () => {
+  assert.deepEqual(filmPlan(5, 3), { fps: 30, change: 90, start: 21, end: 60, frames: 441, seconds: 14.7 });
   assert.equal(filmPlan(2, 1).frames, 30 + 21 + 60);
 });
 

@@ -25,6 +25,23 @@ export function turned([lon, lat], from, to) {
   return result(Math.abs(next) <= Math.PI / 2 && Math.hypot(...exact) <= most ? exact : even);
 }
 
+// After a quick drag the globe spins on and slows down. Speeds are [right, up] in degrees for each millisecond.
+const SLOWING = 300; // Milliseconds. A spin goes as far as its first speed would in this time.
+const FASTEST = 0.3, SLOWEST = 0.004; // So the hardest throw turns the globe about a quarter.
+const limited = (speed) => { const size = Math.hypot(...speed); return size > FASTEST ? speed.map((v) => (v * FASTEST) / size) : speed; };
+/** The speed when the mouse lets go, or null when it was still. `path` has the last places of the middle: { time, centre }. */
+export function throwSpeed(path, now) {
+  const last = path.at(-1), first = path.find((p) => now - p.time <= 100);
+  if (!first || first === last || now - last.time > 50) return null;
+  const time = last.time - first.time, speed = [around(last.centre[0] - first.centre[0]) / time, (last.centre[1] - first.centre[1]) / time];
+  return Math.hypot(...speed) > SLOWEST ? limited(speed) : null;
+}
+/** The middle of the globe and its speed after some milliseconds of a spin. The speed is null when the spin is over. */
+export function spun([lon, lat], speed, time) {
+  const left = Math.exp(-time / SLOWING), way = SLOWING * (1 - left), up = between(lat + speed[1] * way, -90, 90), next = [speed[0] * left, Math.abs(up) === 90 ? 0 : speed[1] * left];
+  return { centre: [round(around(lon + speed[0] * way)), round(up)], speed: Math.hypot(...next) > SLOWEST ? next : null };
+}
+
 const kept = new WeakMap();
 /** The base map without points closer than `step` degrees and without very small islands and lakes. */
 export function thinned(base, step) {

@@ -143,7 +143,7 @@
 
     async dates() {
       const $ = (q) => document.querySelector(q), start = state.doc, steps = state.past.length, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      const land = () => JSON.stringify(P.toJSON(state.doc.map)), years = () => [...document.querySelectorAll('[data-date]')].map((b) => b.textContent).join();
+      const land = () => JSON.stringify(P.toJSON(state.doc.map)), years = () => [...document.querySelectorAll('[data-date] strong')].map((b) => b.textContent).join();
       const fill = (year, label = '') => { $('#d-year').value = year; $('#d-label').value = label; $('#date-form').requestSubmit(); };
       assert(!$('#dates-empty').hidden && $('#dates-scroll').hidden, 'A project without dates must only offer to add one');
       $('#add-date').click(); assert(!$('#date-form').hidden && document.activeElement === $('#d-year'), 'The form did not open');
@@ -153,15 +153,16 @@
       fill('1600', 'Later'); assert(years() === '1500,Later' && state.doc.at === 1, `The dates are ${years()}`);
       const before = land(), e = claims().map((r) => Object.keys(r.claims)[0])[0];
       m.setDoc({ ...state.doc, map: P.addLand(state.doc.map, P.prepareRing([[-70, -10], [-50, -10], [-50, 5], [-70, 5]]), { empire: e }) });
-      const after = land(); assert(after !== before && $(`#dates-chart [data-empire=${e}]`), 'The chart does not show the land');
-      // The buttons, the keys and the chart all open a date. This is not an undo step.
+      const after = land(); assert(after !== before && /\+\d+%/.test($('[data-date="1"] .change').textContent), `The card does not show the change: ${$('[data-date="1"]').textContent}`);
+      const seen = () => [...document.querySelectorAll('#dates-track canvas')].map((c) => c.toDataURL()); await wait(600); const [one, two] = seen(); assert(one !== two && one.length > 3000, 'The small maps do not show the land');
+      // The cards, the keys and the line above the cards all open a date. This is not an undo step.
       const made = state.past.length;
       $('[data-date="0"]').click(); assert(land() === before && $('[data-date="0"]').getAttribute('aria-current') === 'true', 'The other date changed too');
       $('[data-date="0"]').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       assert(land() === after && document.activeElement === $('[data-date="1"]'), 'The arrow key did not open the next date');
-      const box = $('#dates-chart').getBoundingClientRect();
-      $('#dates-chart').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: box.left + 50, clientY: box.top + 20 })); dispatchEvent(new PointerEvent('pointerup'));
-      assert(land() === before && state.past.length === made, 'The chart did not open the first date');
+      const box = $('#dates-line').getBoundingClientRect();
+      $('#dates-line').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: box.left + 50, clientY: box.top + 1 })); dispatchEvent(new PointerEvent('pointerup'));
+      assert(land() === before && state.past.length === made, 'The line did not open the first date');
       // Undo opens the date that changed. A colour belongs to every date, so undo stays here.
       keyOn('z', { metaKey: true }); assert(state.doc.at === 1 && land() === before, 'Undo did not open the date that changed');
       $('[data-date="0"]').click(); keyOn('z', { metaKey: true, shiftKey: true }); assert(state.doc.at === 1 && land() === after, 'Redo did not open the date that changed');
@@ -204,7 +205,8 @@
       // Go on to the end. It stops on the last date, and the next play starts at the first.
       $('#play').click(); await wait(() => !player.state().on, 'end');
       assert(state.doc.at === 2 && !$('#stage').classList.contains('playing') && $('#play').textContent === 'Play', 'Play did not stop on the last date');
-      const { took } = player.state();
+      const { took } = player.state(), longest = Math.max(...took.frames);
+      assert(longest < 250, `The land stood still for ${Math.round(longest)} ms`);
       $('#play').click(); await wait(() => player.state().t > 0.1, 'second play'); assert(state.doc.at === 0, 'Play did not start again at the first date');
       // A press on the map only stops. It must not draw.
       const tool = state.tool; state.tool = 'country'; const r = $('#stage').getBoundingClientRect();
@@ -255,7 +257,7 @@
       m.setDoc({ ...state.doc, page: { ...state.doc.page, crop: shape } }); m.video.show();
       const steps = state.past.length, saved = m.written(), t = performance.now();
       $('#export-save-video').click(); await wait(() => /^Frame/.test($('#video-count').textContent), 'progress');
-      assert($('#video-progress').open && $('#film canvas') && $('#video-bar').max === 162, 'The progress is not shown');
+      assert($('#video-progress').open && $('#film canvas') && $('#video-bar').max === 141, 'The progress is not shown');
       await wait(() => !$('#video-progress').open, 'end'); await wait(() => message(), 'message');
       assert(message() === 'Saved Video check.mp4.', message()); const ms = Math.round(performance.now() - t);
       // Cancel, with the button and with Esc.
@@ -269,7 +271,7 @@
       assert(m.written().replace('Cancelled', 'Video check') === saved && state.past.length === steps, 'The video changed the project');
       state.title = title; while (state.past.length > before) keyOn('z', { metaKey: true }); assert(state.doc === start, 'Undo did not return to the start');
       await m.openExport(); assert(!$('#export-picture').hidden, 'With one date, only a picture is possible'); $('#export').close();
-      return { size: [film.width, film.height], frames: 162, ms, difference_of_255: far };
+      return { size: [film.width, film.height], frames: 141, ms, difference_of_255: far };
     },
 
     async finished_map() {
@@ -529,7 +531,7 @@
     async globe() {
       const $ = (q) => document.querySelector(q), wait = (ms) => new Promise((r) => setTimeout(r, ms)), centre = () => state.centre.join();
       const choose = (v) => { const e = $('#projection'); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); };
-      const old = state.doc, drag = async (from, to, more) => { fire('pointerdown', from, more); for (const part of [0.3, 0.6, 1]) { fire('pointermove', from.map((v, i) => v + (to[i] - v) * part), more); await frame(); await frame(); } fire('pointerup', to, more); };
+      const old = state.doc, drag = async (from, to, more) => { fire('pointerdown', from, more); for (const part of [0.3, 0.6, 1]) { fire('pointermove', from.map((v, i) => v + (to[i] - v) * part), more); await frame(); await frame(); } if (!more?.quick) await wait(70); fire('pointerup', to, more); }; // A mouse that waits does not spin the globe.
       m.setDoc({ ...old, page: { ...old.page, crop: { ...old.page.crop, shape: 'world' } } });
       choose('globe'); state.centre = [20, 0]; m.drawBase(); m.fit(); keyOn('v'); await wait(300);
       const coast = () => $('#land-shape').getAttribute('d').length, sharp = coast(), from = at(0, -20), to = [from[0] + 60, from[1] + 40], x = state.x;
@@ -541,6 +543,14 @@
       await wait(400); assert(coast() > light * 2, 'The complete map did not come back');
       assert(await m.library.flush() && JSON.parse(m.written()).map.center.join() === centre(), 'The side of the globe was not saved');
       let c = centre(); await drag([5, 5], [45, 5]); assert(centre() === c && Math.abs(state.x - x - 40) < 1, 'A drag beside the globe did not move it'); m.fit();
+      // A quick drag spins the globe on for a moment. A press stops it, and so does a mouse that waits before it lets go.
+      const middle = [stage.clientWidth / 2, stage.clientHeight / 2], flick = (far) => drag(middle, [middle[0] + far, middle[1]], { quick: true }), lon = () => state.centre[0];
+      const spun = async (far) => { state.centre = [20, 0]; m.drawBase(); await flick(far); const now = lon(); await wait(2200); return Math.abs(lon() - now); };
+      const soft = await spun(15), hard = await spun(60); assert(soft > 0.5 && hard > 2 * soft && hard < 91, `The spin does not follow the throw: ${soft}, ${hard}`);
+      assert(coast() > light * 2, 'The complete map did not come back after the spin');
+      state.centre = [20, 0]; m.drawBase(); await flick(60); await wait(60); fire('pointerdown', middle); let still = lon(); assert(still !== 20, 'The globe did not spin'); await wait(150); assert(lon() === still, 'A press did not stop the spin'); fire('pointerup', middle);
+      fire('pointerdown', middle); fire('pointermove', [middle[0] + 40, middle[1]]); await frame(); await frame(); still = lon(); await wait(120); fire('pointerup', middle); await wait(100); assert(lon() === still, 'The globe spun after the mouse had stopped');
+      state.centre = [20, 0]; m.drawBase(); m.fit();
       // The pen draws with the left button, so Space or the middle button turns the globe.
       keyOn('p'); c = centre(); await drag(at(state.centre[0], 0), [300, 300], { button: 1 }); assert(centre() !== c, 'The middle button did not turn the globe'); keyOn('v');
       state.centre = [-160, -30]; m.drawBase(); await wait(200);

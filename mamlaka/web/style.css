@@ -172,23 +172,30 @@ kbd { min-width: 22px; padding: 1px 6px; border: 1px solid #444; border-radius: 
 #stage.playing .play { visibility: visible; }
 #stage.playing .covered { visibility: hidden; }
 
-/* The date bar: how much land each empire has on each date. */
-#dates { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line); }
+/* The strip of dates: a card for each date, and a line above the cards with the place of Play. */
+#dates { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 4px 12px 8px; border-top: 1px solid var(--line); }
+#dates:has(#dates-empty:not([hidden])) { padding-top: 8px; }
 #play { flex: none; width: 64px; }
+#add-date { flex: none; }
 #dates-empty { flex: 1; margin: 0; color: var(--quiet); }
-#dates-scroll { flex: 1; min-width: 0; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #444 transparent; }
-#dates-track { position: relative; height: 84px; }
-#dates-chart { position: absolute; left: 0; top: 4px; width: 100%; height: 48px; display: block; }
-#dates-chart .tick { stroke: var(--bg); }
-#dates-chart .base { stroke: #55524C; }
-#dates-track button { position: absolute; bottom: 0; transform: translateX(-50%); min-height: 24px; height: 24px; padding: 0 8px; border: 0; background: none; color: var(--quiet); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
-#dates-track button:hover { background: #262626; color: var(--text); }
-#dates-track button[aria-current=true] { background: #2A2A2A; color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+#dates-scroll { flex: 0 1 auto; min-width: 0; overflow: auto hidden; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+#dates-track { position: relative; display: flex; gap: 8px; padding-top: 16px; }
+#dates-line { position: absolute; top: 7px; height: 2px; background: #3A3A3A; }
+#dates-mark { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 5px; background: var(--accent); pointer-events: none; }
+#dates-track button { flex: none; width: 160px; height: auto; padding: 7px; display: flex; flex-direction: column; gap: 1px; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: #1E1E1E; color: var(--quiet); font-size: 11px; line-height: 15px; }
+#dates-track button:hover { background: #262626; }
+#dates-track button[aria-current=true] { border-color: var(--accent); background: #2A2A2A; }
 #dates-track button:focus-visible { outline-offset: -2px; }
-#dates-track .gap { position: absolute; bottom: 4px; transform: translateX(-50%); color: #858178; font-size: 11px; line-height: 16px; white-space: nowrap; pointer-events: none; }
-#dates-mark { position: absolute; top: 0; width: 20px; height: 56px; margin-left: -10px; pointer-events: none; }
-#dates-mark::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 2px; background: var(--accent); }
-#dates-mark::after { content: ""; position: absolute; left: 5px; top: 0; width: 10px; height: 10px; border-radius: 5px; background: var(--accent); }
+#dates-track canvas { width: 144px; height: 81px; margin-bottom: 4px; border-radius: 4px; background: #101010; display: block; }
+#dates-track .when, #dates-track .change { display: flex; align-items: center; gap: 6px; width: 100%; white-space: nowrap; }
+#dates-track .when { justify-content: space-between; line-height: 18px; font-variant-numeric: tabular-nums; }
+#dates-track strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: 13px; font-weight: 600; }
+#dates-track .change { min-height: 15px; }
+#dates-track .change i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+#dates-track .change span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#dates-track .change b { font-weight: 400; color: var(--text); font-variant-numeric: tabular-nums; }
+/* In a low window, the map needs the room more than the cards. */
+@media (max-height: 720px) { #dates-track canvas { width: 96px; height: 54px; align-self: center; } #dates-track .change ~ .change { display: none; } }
 #date-form { position: absolute; z-index: 3; bottom: calc(100% + 8px); width: 288px; padding: 16px; display: flex; flex-direction: column; gap: 12px; border: 1px solid #3A3A3A; border-radius: 12px; background: #1B1B1B; }
 #date-form h2 { font-size: 15px; color: var(--text); }
 #date-form p { margin: 0; color: var(--quiet); }

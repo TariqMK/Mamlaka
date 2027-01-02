@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as d3 from 'd3-geo';
-import { thinned, turned } from '../mamlaka/web/js/globe.js';
+import { spun, thinned, throwSpeed, turned } from '../mamlaka/web/js/globe.js';
 import { makeView, WORLD } from '../mamlaka/web/js/render.js';
 import { random } from './helpers.js';
 
@@ -47,4 +47,28 @@ test('the light map has far fewer points, and no land turns inside out', () => {
     assert.ok(Math.abs(area(light) / area(base) - 1) < 0.02, 'The area of the land changed');
     for (const coordinates of [...light.land, ...light.lakes]) assert.ok(d3.geoArea({ type: 'Polygon', coordinates }) < 2 * Math.PI);
   }
+});
+
+/** Play a spin to its end, with a number of milliseconds for each frame. Gives the middle and the time. */
+const spinOut = (centre, speed, frame) => { let time = 0; while (speed) { ({ centre, speed } = spun(centre, speed, frame)); time += frame; assert.ok(time < 3000, 'The spin does not end'); } return { centre, time }; };
+const path = (degrees, ms) => [0, 1, 2, 3].map((i) => ({ time: (i * ms) / 3, centre: [(degrees * i) / 3, 0] }));
+
+test('a harder throw spins the globe further, and never more than about a quarter', () => {
+  const far = [1, 5, 15, 400].map((degrees) => spinOut([0, 0], throwSpeed(path(degrees, 60), 65), 16).centre[0]);
+  assert.ok(far[0] > 1 && far[1] > 2 * far[0] && far[2] > 2 * far[1], far.join());
+  assert.ok(far[3] <= 90 && far[3] >= far[2], far.join());
+});
+
+test('a mouse that stops before it lets go does not spin the globe', () => {
+  assert.equal(throwSpeed(path(20, 60), 200), null);
+  assert.equal(throwSpeed(path(20, 60).slice(0, 1), 5), null);
+  assert.equal(throwSpeed(path(0, 60), 65), null);
+});
+
+test('a spin passes 180 degrees, stops at the poles, and is the same on a slow computer', () => {
+  const over = throwSpeed([{ time: 0, centre: [175, 0] }, { time: 50, centre: [-179, 0] }], 55);
+  assert.ok(Math.abs(over[0] - 6 / 50) < 1e-9);
+  assert.equal(spinOut([0, 85], [0, 0.2], 16).centre[1], 90);
+  const [fast, slow] = [8, 90].map((frame) => spinOut([10, 20], [0.2, -0.1], frame).centre);
+  assert.ok(Math.hypot(fast[0] - slow[0], fast[1] - slow[1]) < 2, `${fast} and ${slow}`);
 });

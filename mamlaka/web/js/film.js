@@ -15,10 +15,10 @@ export function filmSize(frame, short) {
   const scale = Math.min(short / Math.min(frame.width, frame.height), (short * 16) / 9 / Math.max(frame.width, frame.height));
   return [frame.width, frame.height].map((side) => Math.max(2, Math.round((side * scale) / 2) * 2));
 }
-/** How many frames each part of the video has. */
+/** How many frames each part of the video has. Only the first and the last date stand still. */
 export function filmPlan(dates, change, fps = 30) {
-  const plan = { fps, change: Math.round(change * fps), rest: Math.round(TIMES.rest * fps), end: Math.round(TIMES.end * fps) };
-  const frames = (dates - 1) * (plan.change + plan.rest) + plan.end;
+  const plan = { fps, change: Math.round(change * fps), start: Math.round(TIMES.start * fps), end: Math.round(TIMES.end * fps) };
+  const frames = plan.start + (dates - 1) * plan.change + plan.end;
   return { ...plan, frames, seconds: frames / fps };
 }
 

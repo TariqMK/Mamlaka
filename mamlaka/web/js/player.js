@@ -3,10 +3,10 @@
 import { resolveTheme } from './themes.js';
 import { drawLabels, labelTransform } from './labels.js';
 import { openDate } from './dates.js';
-import { ease, startChange, TIMES, turnOver } from './change.js';
+import { pace, startChange, TIMES, turnOver } from './change.js';
 
 const $ = (s) => document.querySelector(s);
-const STEP = TIMES.change * 1000, REST = TIMES.rest * 1000;
+const STEP = TIMES.change * 1000, START = TIMES.start * 1000;
 const MOST = 5e6; // Pixels in one picture. A larger window gets a softer picture, so that play stays smooth.
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -30,8 +30,8 @@ export function startPlayer({ stage, read, names, words, ready, go, mark, say })
 
   // ---------------------------------------------------------------- one change, from a date to the next
 
-  async function prepare() {
-    const now = read(), { view, base, x, y, k } = now, docs = [openDate(now.doc, from), openDate(now.doc, from + 1)], began = performance.now();
+  async function prepare(at) {
+    const now = read(), { view, base, x, y, k } = now, docs = [openDate(now.doc, at), openDate(now.doc, at + 1)], began = performance.now();
     const w = stage.clientWidth, h = stage.clientHeight, dots = Math.min(devicePixelRatio, Math.sqrt(MOST / (w * h)));
     room = [w, h];
     const size = { w, h, width: Math.round(w * dots), height: Math.round(h * dots) };
@@ -67,9 +67,12 @@ export function startPlayer({ stage, read, names, words, ready, go, mark, say })
 
   // ---------------------------------------------------------------- play
 
-  /** Call `draw` for each frame, with a part from 0 to 1. Waits during a pause. Gives false when play has stopped. */
-  const frames = (length, mine, draw) => new Promise((done, failed) => {
-    let gone = 0, last = null;
+  /**
+   * Call `draw` for each frame, with a part from 0 to 1. Waits during a pause. Gives false when play has stopped.
+   * `clock` goes on from one change to the next, so that no time is lost between them.
+   */
+  const frames = (length, mine, clock, draw) => new Promise((done, failed) => {
+    let { gone, last } = clock;
     requestAnimationFrame(function step(now) {
       try {
         if (mine !== turn) { done(false); return; }
@@ -77,41 +80,44 @@ export function startPlayer({ stage, read, names, words, ready, go, mark, say })
         last = now;
         const p = Math.min(1, gone / length);
         if (!held) draw?.(p);
-        if (p < 1) requestAnimationFrame(step); else done(true);
+        if (p < 1) requestAnimationFrame(step); else { Object.assign(clock, { gone: gone - length, last }); done(true); }
       } catch (error) { failed(error); }
     });
   });
   const open = (at) => { moving = true; try { go(at); } finally { moving = false; } };
   const show = () => { button.textContent = on && !held ? 'Pause' : 'Play'; };
   async function play() {
-    const mine = ++turn, last = read().doc.dates.length - 1;
+    const mine = ++turn, last = read().doc.dates.length - 1, clock = { gone: 0, last: null };
     took = { ready: [], frames: [] };
     ready();
     if (read().doc.at >= last) open(0);
-    on = true; held = false; t = 0; room = null; from = read().doc.at; show(); say('Getting ready to play…', true);
+    const first = from = read().doc.at;
+    on = true; held = false; t = 0; room = null; show(); say('Getting ready to play…', true);
     await pause(20); // Show the message first.
     try {
+      let coming = prepare(from);
       while (mine === turn) {
-        const change = await prepare();
+        const change = await coming;
         if (mine !== turn) return;
         const draw = mount(change, resolveTheme(read().doc.page));
         stage.classList.add('playing'); say('');
-        if (!await frames(REST, mine)) return;
-        if (!await frames(STEP, mine, (p) => { t = ease(p); draw(t); mark(from + t); })) return;
-        open(from + 1); t = 0;
-        if (from + 1 === last) { leave(); return; }
-        from++;
+        if (from === first && !await frames(START, mine, clock)) return;
+        // Get the next change ready while this one plays, so that the land does not stop at the date.
+        if (from + 1 < last) { coming = prepare(from + 1); coming.catch(() => {}); } // `await` above reports a failure.
+        if (!await frames(STEP, mine, clock, (p) => { t = pace(p, from === first, from + 1 === last); draw(t); mark(from + t); })) return;
+        if (from + 1 === last) { leave(true); return; }
+        from++; t = 0;
       }
     } catch (error) { if (mine === turn) { leave(); say(''); } throw error; }
   }
-  /** Stop, and show the map again. `near` opens the nearest date, when the land was between two dates. */
+  /** Stop, and show the map again. `near` opens the date that is nearest to the picture. The project stays on its first date during play. */
   function leave(near = false) {
     if (!on) return;
     on = held = false; turn++; stage.classList.remove('playing');
     if ($('#status').textContent === 'Getting ready to play…') say('');
     for (const c of canvases) c.width = c.height = 0; // Gives the memory back.
     wordsNow.replaceChildren();
-    if (near && t >= 0.5) open(from + 1);
+    if (near) open(t >= 0.5 ? from + 1 : from);
     t = 0; mark(read().doc.at); show();
   }
   button.onclick = () => { if (!on) play(); else { held = !held; show(); } };

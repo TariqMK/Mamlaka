@@ -1,68 +1,73 @@
-// The date bar below the map: a chart of the land of each empire, a button for each date, and the form for one date.
+// The strip of dates below the map: a card for each date with a small map and what changed, and the form for one date.
 // It only shows the project and asks for changes. dates.js makes the changes.
-import { addDate, dateText, deleteDate, editDate, landSizes, yearProblem, yearsBetween, yearText } from './dates.js';
+import { addDate, dateText, deleteDate, editDate, landChanges, yearProblem, yearsBetween, yearText } from './dates.js';
+import { resolveTheme } from './themes.js';
 
 const $ = (s) => document.querySelector(s);
-const HEIGHT = 48, EDGE = 48, CLOSEST = 92, GAP_TEXT = 150; // Pixels.
+const CARD = 160, GAP = 8, PICTURE = [144, 81]; // Pixels. style.css has the same sizes.
+const ROWS = 2; // Changes on a card. The tooltip has all of them.
 const text = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** A smooth line through one height for each date. Backwards, it closes the shape of a band. */
-const curve = (xs, ys, first) => xs.map((x, i) => {
-  if (!i) return `${first}${x},${ys[0]}`;
-  const middle = (xs[i - 1] + x) / 2;
-  return `C${middle},${ys[i - 1]} ${middle},${ys[i]} ${x},${ys[i]}`;
-}).join('');
-
-/** One band for each visible empire. The highest stack fills the chart. */
-export function bands(dates, empires, base, xs) {
-  const shown = empires.filter((e) => e.visible), sizes = dates.map((d) => landSizes(d.map, base));
-  const sizeOf = (i, e) => sizes[i][e.id]?.[e.trim ? 'land' : 'all'] ?? 0;
-  const most = Math.max(...dates.map((_, i) => shown.reduce((sum, e) => sum + sizeOf(i, e), 0)));
-  if (!most) return [];
-  let low = dates.map(() => HEIGHT);
-  return shown.toReversed().map((e) => {
-    const high = low.map((y, i) => Math.round((y - (sizeOf(i, e) / most) * (HEIGHT - 4)) * 100) / 100);
-    const d = `${curve(xs, high, 'M')}${curve(xs.toReversed(), low.toReversed(), 'L')}Z`, flat = high.every((y, i) => y === low[i]);
-    low = high;
-    return flat ? null : { id: e.id, name: e.name, fill: e.fill, d };
-  }).filter(Boolean);
-}
-
-/** `read` gives the doc and the base map. `go` opens a date. `apply` makes one undo step and can show a message. */
+/** `read` gives the doc, the base map and, as a function, the small maps of pictures.js. `go` opens a date. `apply` makes one undo step and can show a message. */
 export function startDateBar({ read, go, apply }) {
   const bar = $('#dates'), scroll = $('#dates-scroll'), track = $('#dates-track'), form = $('#date-form');
-  let step = 0, editing = null, back = null, opened = null, last = null; // `editing` is a date, or null for a new one.
-  const xOf = (i) => EDGE + i * step;
+  let editing = null, back = null, opened = null; // `editing` is a date, or null for a new one.
+  let last = null, canvases = [], waiting = 0; // What the strip shows now.
+  const xOf = (i) => i * (CARD + GAP) + CARD / 2;
 
+  /** What is on a card below its picture (a label needs the whole line), and the whole list of changes for its tooltip. */
+  function words({ dates, empires }, i, base) {
+    const d = dates[i], past = dates[i - 1], years = past && yearsBetween(past.year, d.year);
+    const changes = past ? landChanges(past.map, d.map, empires, base) : [];
+    const plain = !past ? 'First date' : past.map === d.map ? 'No change' : 'Small changes';
+    const rows = changes.slice(0, ROWS).map((c) => `<span class="change"><i style="background:${text(c.fill)}"></i><span dir="auto">${text(c.name)}</span><b>${c.text}</b></span>`).join('');
+    return {
+      html: `<span class="when"><strong dir="auto">${text(dateText(d))}</strong>${past && !d.label ? `<span>+${years} ${years === 1 ? 'year' : 'years'}</span>` : ''}</span>${rows || `<span class="change">${plain}</span>`}`,
+      title: [d.label ? `${d.label}, ${yearText(d.year)}` : yearText(d.year), ...(changes.length ? changes.map((c) => `${c.name}: ${c.text}`) : [plain])].join('\n'),
+    };
+  }
   function draw() {
     const { doc, base } = read(), { dates, at, empires } = doc, none = !dates.length;
     if (!form.hidden && opened !== doc) closeForm(); // Undo, or another project.
     $('#dates-empty').hidden = !none; scroll.hidden = none; $('#play').hidden = dates.length < 2;
     $('#add-date').title = none ? '' : `Copy the land of ${dateText(dates[at])} to a new date`;
-    if (none) { last = null; track.replaceChildren(); return; }
-    const room = scroll.clientWidth, names = empires.map((e) => [e.id, e.name, e.fill, e.visible, e.trim]);
-    const now = JSON.stringify([room, at, names, dates.map((d) => [d.year, d.label])]);
-    if (last && last.now === now && last.maps.length === dates.length && dates.every((d, i) => d.map === last.maps[i])) return;
-    const moved = last?.at !== at || last?.maps.length !== dates.length;
-    last = { now, at, maps: dates.map((d) => d.map) };
-    step = dates.length > 1 ? Math.max(CLOSEST, (room - 2 * EDGE) / (dates.length - 1)) : 0;
-    const xs = dates.map((_, i) => xOf(i)), width = Math.max(room, xs.at(-1) + EDGE), focus = track.contains(document.activeElement);
-    track.style.width = `${width}px`;
-    track.innerHTML = `<svg id="dates-chart" aria-hidden="true"><line class="base" x1="${xs[0]}" x2="${xs.at(-1)}" y1="${HEIGHT - 0.5}" y2="${HEIGHT - 0.5}"/>${
-      bands(dates, empires, base, xs).map((b) => `<path data-empire="${b.id}" d="${b.d}" fill="${text(b.fill)}" fill-opacity="0.85"><title>${text(b.name)}</title></path>`).join('')}${
-      xs.map((x) => `<line class="tick" x1="${x}" x2="${x}" y1="0" y2="${HEIGHT}"/>`).join('')}</svg>${
-      dates.map((d, i) => `<button type="button" data-date="${i}" aria-current="${i === at}" style="left:${xs[i]}px;max-width:${Math.max(84, step - 8)}px" title="${text(d.label ? `${d.label}, ${yearText(d.year)}` : yearText(d.year))}${i === at ? '. Select to edit' : ''}">${text(dateText(d))}</button>`).join('')}${
-      step >= GAP_TEXT ? dates.slice(1).map((d, i) => { const n = yearsBetween(dates[i].year, d.year); return `<span class="gap" style="left:${xOf(i + 0.5)}px">${n} ${n === 1 ? 'year' : 'years'}</span>`; }).join('') : ''}<div id="dates-mark" style="left:${xs[at]}px"></div>`;
-    if (focus) track.querySelector('[aria-current=true]').focus({ preventScroll: true });
-    if (moved && (xs[at] < scroll.scrollLeft + EDGE || xs[at] > scroll.scrollLeft + room - EDGE)) scroll.scrollLeft = xs[at] - room / 2;
+    if (none) { last = null; canvases = []; clearTimeout(waiting); track.replaceChildren(); return; }
+    const names = empires.map((e) => [e.id, e.name, e.fill, e.visible, e.trim]), now = JSON.stringify([at, names, dates.map((d) => [d.year, d.label])]);
+    if (!last || last.now !== now || last.maps.length !== dates.length || dates.some((d, i) => d.map !== last.maps[i])) {
+      const moved = last?.at !== at || last?.maps.length !== dates.length, focus = track.contains(document.activeElement);
+      last = { now, at, maps: dates.map((d) => d.map) };
+      canvases = dates.map((_, i) => canvases[i] ?? Object.assign(document.createElement('canvas'), { width: PICTURE[0] * 2, height: PICTURE[1] * 2 }));
+      track.style.width = `${xOf(dates.length - 1) + CARD / 2}px`;
+      track.innerHTML = `<div id="dates-line" style="left:${xOf(0)}px;right:${CARD / 2}px"></div>${dates.map((_, i) => {
+        const { html, title } = words(doc, i, base);
+        return `<button type="button" data-date="${i}" aria-current="${i === at}" title="${text(title)}${i === at ? '\nSelect to edit the date' : ''}">${html}</button>`;
+      }).join('')}<div id="dates-mark" style="left:${xOf(at)}px"></div>`;
+      track.querySelectorAll('[data-date]').forEach((b, i) => b.prepend(canvases[i]));
+      if (focus) track.querySelector('[aria-current=true]').focus({ preventScroll: true });
+      if (moved) reveal(at);
+    }
+    paint();
+  }
+  /** Scroll so that the whole card of a date is in view. */
+  function reveal(at) {
+    const room = scroll.clientWidth, x = xOf(at);
+    if (x - CARD / 2 < scroll.scrollLeft || x + CARD / 2 > scroll.scrollLeft + room) scroll.scrollLeft = x - room / 2;
+  }
+  /** Draw the small maps. New land takes a moment to work out, so that waits until the map in the window is drawn. */
+  function paint() {
+    clearTimeout(waiting);
+    const { doc, pictures } = read(), maps = doc.dates.map((d) => d.map), next = maps.find((map) => !pictures().ready(map));
+    if (next) { waiting = setTimeout(() => { pictures().prepare(next); paint(); }, 30); return; }
+    canvases.forEach((c, i) => pictures().draw(c, maps[i], maps, { empires: doc.empires, theme: resolveTheme(doc.page) }));
   }
 
   /** Move the marker. During play it is between two dates. */
   function mark(position) {
-    const line = $('#dates-mark'), x = xOf(position), room = scroll.clientWidth;
+    const line = $('#dates-mark'), near = Math.round(position);
     if (!line) return;
-    line.style.left = `${x}px`;
-    if (x < scroll.scrollLeft + EDGE || x > scroll.scrollLeft + room - EDGE) scroll.scrollLeft = x - room / 2;
+    line.style.left = `${xOf(position)}px`;
+    for (const b of track.querySelectorAll('[data-date]')) if ((b.getAttribute('aria-current') === 'true') !== (Number(b.dataset.date) === near)) b.setAttribute('aria-current', Number(b.dataset.date) === near);
+    reveal(near);
   }
 
   // ---------------------------------------------------------------- moving between dates
@@ -72,12 +77,12 @@ export function startDateBar({ read, go, apply }) {
     if (i === undefined) return;
     if (Number(i) !== read().doc.at) go(Number(i)); else if (form.hidden || editing !== Number(i)) openForm(Number(i)); else closeForm();
   });
-  // Press or drag anywhere on the chart to open the nearest date.
+  // Press or drag on the line above the cards to open the nearest date.
   track.addEventListener('pointerdown', (down) => {
     if (down.button !== 0 || down.target.closest('[data-date]')) return;
     down.preventDefault();
     const nearest = (e) => {
-      const count = read().doc.dates.length, i = step ? Math.round((e.clientX - track.getBoundingClientRect().left - EDGE) / step) : 0;
+      const count = read().doc.dates.length, i = Math.round((e.clientX - track.getBoundingClientRect().left - CARD / 2) / (CARD + GAP));
       go(Math.max(0, Math.min(count - 1, i)));
     };
     const stop = () => { removeEventListener('pointermove', nearest); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop); };

@@ -1,6 +1,6 @@
 // The video in the export window: its choices, and saving it with a count and Cancel.
 import { dateText, openDate } from './dates.js';
-import { ease, TIMES } from './change.js';
+import { pace, TIMES } from './change.js';
 import { filmPlan, filmSize, startFilm } from './film.js';
 
 const $ = (s) => document.querySelector(s);
@@ -72,9 +72,9 @@ export function startVideo({ read, frame, detail, changed, say }) {
     }
   }
   /** Draw and send every frame. Gives false when the user cancels. */
-  async function draw(film, { change, rest, end, frames }, mine, send) {
+  async function draw(film, { change, start, end, frames }, mine, send) {
     let sent = Promise.resolve({}), done = 0;
-    const last = (frames - end) / (change + rest);
+    const last = (frames - start - end) / change;
     // One frame can wait while the next is drawn. So both sides work at the same time, and memory stays small.
     const add = async (copies) => {
       const data = film.pixels();
@@ -85,10 +85,10 @@ export function startVideo({ read, frame, detail, changed, say }) {
     for (let i = 0; i <= last; i++) {
       const step = await film.prepare(i);
       if (mine.stopped) return false;
-      film.draw(step, 0); await add(i === last ? end : rest);
+      if (i === 0 || i === last) { film.draw(step, 0); await add(i ? end : start); }
       for (let n = 1; i < last && n <= change; n++) {
         if (mine.stopped) return false;
-        film.draw(step, ease(n / change)); await add(1);
+        film.draw(step, pace(n / change, i === 0, i === last - 1)); await add(1);
       }
     }
     await ask(sent);
